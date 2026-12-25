@@ -2,6 +2,38 @@
 
 All notable user-facing changes are documented in this file.
 
+## [1.13.0] - 2026-12-25
+
+### Added
+
+- Optional OpenAI API access for all requests, or for image generation and editing while keeping Assist, analysis and web search on ChatGPT OAuth.
+- Separate API image model selection with GPT Image 2.6 Flare as the default, plus 2.6 Sunburst, both 2.5 variants and GPT Image 2.
+- Masked key entry, key rotation, and a setup check that lists models without generating content. Diagnostics report the connection and model without exposing credentials.
+
+### Upgrade
+
+Existing entries stay on OAuth. To opt in to paid API requests, open the account's **Reconfigure** screen and change **Connection**. There is no automatic switch to the API.
+
+## [1.12.0] - 2026-12-25
+
+### Added
+
+- GPT-6.3 Astra, GPT-6.2 Sol and Astra, and GPT-6.1 Terra and Sol in account and assistant settings and all three action selectors. The new choices support Low through Max thinking levels.
+- Experimental GPT Image 2.6 Flare and Sunburst generation and editing through the dedicated Codex Images routes, using ChatGPT OAuth only. Access depends on the account and has not been verified with a live login. A rejected request never switches to another image model.
+- Automated coverage for Home Assistant Core 2026.10.1 and 2026.12.3 alongside the earlier supported releases.
+
+### Fixed
+
+- Restored Assist and structured AI Tasks on Core 2026.10+ by using the current OpenAPI converter and handling the updated tool registration and result formats ([#8](https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/issues/8)).
+- Rebuild request-specific tools on each message so scheduled-action confirmations are offered only on the matching turn.
+- Use final answers for speech, structured output and citations. Ignore progress messages, stop cancelled or incomplete tool calls, and reject unfinished images.
+- Keep malformed stream data and complete failure events out of logs and error messages.
+- Updated both Codex compatibility headers to `0.180.0`.
+
+### Upgrade
+
+Restart Home Assistant Core and select a new model under **Reconfigure**. Existing accounts, model choices, automations and entity IDs are preserved. No new credentials are required.
+
 ## [1.11.0] - 2026-09-22
 
 ### Added

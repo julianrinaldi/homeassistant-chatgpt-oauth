@@ -17,11 +17,12 @@ from homeassistant.helpers import (
 from homeassistant.helpers import (
     entity_registry as er,
 )
-from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.openai_oauth_conversation.request_context import (
     async_resolve_request_context,
 )
+
+from . import MockConfigEntry, MockUser
 
 
 async def test_opt_in_context_uses_display_labels_and_exposed_room_entities(

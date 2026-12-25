@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from homeassistant.components import ai_task
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.openai_oauth_conversation.ai_task import (
     SUPPORTED_FEATURES,
     ChatGPTOAuthTaskEntity,
 )
 from custom_components.openai_oauth_conversation.const import DOMAIN
+
+from . import MockConfigEntry
 
 
 def test_ai_task_keeps_stable_unique_id() -> None:

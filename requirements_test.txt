@@ -1,5 +1,12 @@
 pytest>=8.3
 pytest-asyncio>=0.25
 pytest-cov>=6.0
-pytest-homeassistant-custom-component==0.13.348
+pytest-homeassistant==2026.12.3
 ruff==0.16.0
+# Core component and test fixture dependencies for this release.
+bluetooth-auto-recovery==1.6.4
+habluetooth==7.2.1
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+PyTurboJPEG==1.8.3

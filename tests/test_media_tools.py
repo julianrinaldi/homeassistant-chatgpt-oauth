@@ -116,6 +116,7 @@ async def test_media_api_is_registered_with_home_assistant(hass) -> None:
 
 async def test_run_ai_task_uses_attachment_capability_without_recursive_tools(
     hass,
+    tool_data,
 ) -> None:
     """Multimodal delegation selects a capable provider and no nested LLM API."""
     provider = _EntityChoice(
@@ -160,7 +161,7 @@ async def test_run_ai_task_uses_attachment_capability_without_recursive_tools(
             _context(),
         )
 
-    assert result["result"] == {"summary": "Clear"}
+    assert tool_data(result)["result"] == {"summary": "Clear"}
     assert resolve_provider.await_args.kwargs["required_features"] == (
         AITaskEntityFeature.GENERATE_DATA | AITaskEntityFeature.SUPPORT_ATTACHMENTS
     )
@@ -168,7 +169,7 @@ async def test_run_ai_task_uses_attachment_capability_without_recursive_tools(
     assert generate.await_args.kwargs["llm_api"] is None
 
 
-async def test_camera_analysis_delegates_snapshot_to_ai_task(hass) -> None:
+async def test_camera_analysis_delegates_snapshot_to_ai_task(hass, tool_data) -> None:
     """AnalyzeCamera sends one current exposed camera attachment to AI Task."""
     provider = _EntityChoice(
         entity_id="ai_task.chatgpt_oauth_ai_task",
@@ -213,6 +214,7 @@ async def test_camera_analysis_delegates_snapshot_to_ai_task(hass) -> None:
             _context(),
         )
 
+    result = tool_data(result)
     assert result["camera"] == "Front Door Camera"
     assert result["analysis"] == "A delivery person is holding a package."
     kwargs = generate.await_args.kwargs
@@ -226,7 +228,9 @@ async def test_camera_analysis_delegates_snapshot_to_ai_task(hass) -> None:
     ]
 
 
-async def test_image_generation_returns_displayable_local_artifact(hass) -> None:
+async def test_image_generation_returns_displayable_local_artifact(
+    hass, tool_data
+) -> None:
     """GenerateImage delegates references and returns no image bytes to the model."""
     provider = _EntityChoice(
         entity_id="ai_task.chatgpt_oauth_ai_task",
@@ -280,6 +284,7 @@ async def test_image_generation_returns_displayable_local_artifact(hass) -> None
             _context(),
         )
 
+    result = tool_data(result)
     assert result["created"] is True
     assert result["generated_image"]["url"].startswith("/api/ai_task/")
     assert "image_data" not in result["generated_image"]

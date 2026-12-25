@@ -28,7 +28,9 @@ def _context() -> llm.LLMContext:
     )
 
 
-async def test_selected_script_is_exposed_with_validated_fields(hass) -> None:
+async def test_selected_script_is_exposed_with_validated_fields(
+    hass, tool_data
+) -> None:
     """Only the selected predetermined script becomes a typed LLM tool."""
     entity = SimpleNamespace(
         entity_id="script.movie_night",
@@ -96,7 +98,7 @@ async def test_selected_script_is_exposed_with_validated_fields(hass) -> None:
         )
     )
 
-    assert result == {
+    assert tool_data(result) == {
         "success": True,
         "script": "Living Room Movie Night",
         "response": {"brightness": 20, "ready": True},

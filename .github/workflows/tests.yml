@@ -18,13 +18,19 @@ jobs:
         include:
           - python: "3.14"
             homeassistant: "2026.4.0"
-            pytest_ha: "0.13.321"
+            pytest_ha: "pytest-homeassistant-custom-component==0.13.321"
           - python: "3.14"
             homeassistant: "2026.7.4"
-            pytest_ha: "0.13.348"
+            pytest_ha: "pytest-homeassistant-custom-component==0.13.348"
           - python: "3.14"
             homeassistant: "2026.9.1"
-            pytest_ha: "0.13.364"
+            pytest_ha: "pytest-homeassistant-custom-component==0.13.364"
+          - python: "3.14"
+            homeassistant: "2026.10.1"
+            pytest_ha: "pytest-homeassistant-custom-component==0.13.372"
+          - python: "3.14"
+            homeassistant: "2026.12.3"
+            pytest_ha: "pytest-homeassistant==2026.12.3"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -40,7 +46,7 @@ jobs:
             "pytest>=8.3" \
             "pytest-asyncio>=0.25" \
             "pytest-cov>=6.0" \
-            "pytest-homeassistant-custom-component==${{ matrix.pytest_ha }}" \
+            "${{ matrix.pytest_ha }}" \
             "ruff==0.16.0"
       - name: Install imported Home Assistant component dependencies
         run: |
@@ -59,6 +65,12 @@ jobs:
               requirements.extend(
                   json.loads(manifest.read_text()).get("requirements", [])
               )
+          # The test harness imports Bluetooth even for non-Bluetooth integrations.
+          manifest = components / "bluetooth" / "manifest.json"
+          requirements.extend(
+              pin for pin in json.loads(manifest.read_text())["requirements"]
+              if pin.startswith(("habluetooth==", "bluetooth-auto-recovery=="))
+          )
           subprocess.run(
               [sys.executable, "-m", "pip", "install", *sorted(set(requirements))],
               check=True,
@@ -81,7 +93,7 @@ jobs:
       - name: Compile integration
         run: python -m compileall -q custom_components/openai_oauth_conversation
       - name: Remove legacy converter on modern Core
-        if: matrix.homeassistant == '2026.9.1'
+        if: matrix.homeassistant != '2026.4.0' && matrix.homeassistant != '2026.7.4'
         run: |
           python -m pip uninstall -y voluptuous-openapi
           python -c "import importlib.util; assert importlib.util.find_spec('voluptuous_openapi') is None"

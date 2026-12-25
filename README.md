@@ -12,10 +12,10 @@
 
 # ChatGPT OAuth for Home Assistant
 
-Use a ChatGPT account in Home Assistant for **Assist**, structured AI Tasks, OpenAI web search, image and PDF analysis, image generation, and image editing—without configuring an OpenAI API key.
+Use **Assist**, structured AI Tasks, web search, image and PDF analysis, and image generation and editing with ChatGPT OAuth or the OpenAI API. OAuth remains the default. You can also use an API key just for creating and editing images.
 
 > [!IMPORTANT]
-> This is an **unofficial community integration**. It is not affiliated with, endorsed by, or supported by OpenAI or the Home Assistant project. It uses a hosted ChatGPT/Codex OAuth backend that may change without notice. Do not use it for safety-critical or life-critical automation.
+> This is an **unofficial community integration**. It is not affiliated with, endorsed by, or supported by OpenAI or the Home Assistant project. Its ChatGPT/Codex OAuth backend may change without notice. Do not use it for safety-critical or life-critical automation.
 
 ## Features
 
@@ -46,10 +46,8 @@ Use a ChatGPT account in Home Assistant for **Assist**, structured AI Tasks, Ope
 
 - Home Assistant **2026.4.0 or newer**.
 - HACS for the recommended installation method.
-- A ChatGPT account that can access at least one supported model.
-- Outbound HTTPS access from Home Assistant to the ChatGPT and OpenAI authentication services.
-
-No OpenAI API key is required. Availability, usage limits, model access, and web-search access are determined by the signed-in ChatGPT account and workspace.
+- A ChatGPT account for OAuth, an [OpenAI project API key](https://platform.openai.com/api-keys) for API use, or both for the mixed connection.
+- Outbound HTTPS access to ChatGPT and OpenAI authentication for OAuth, and to `api.openai.com` for API requests.
 
 ## Installation
 
@@ -92,10 +90,22 @@ The internal integration domain remains `openai_oauth_conversation` for backward
 
 ## Setup and authentication
 
+For an existing account, open **Settings → Devices & services → ChatGPT OAuth → Reconfigure → Connection**. The choice applies to every assistant and automation using that account.
+
+| Connection | Assist, text, web search, image and PDF analysis | Image generation and editing |
+|---|---|---|
+| ChatGPT OAuth only (default) | ChatGPT | ChatGPT |
+| ChatGPT OAuth with paid API image generation | ChatGPT | OpenAI Images API |
+| OpenAI API for all requests (paid) | OpenAI Responses API | OpenAI Images API |
+
+**API requests are billed separately** under your [OpenAI project](https://openai.com/api/pricing/). No error, usage limit or upgrade switches an OAuth request to the API. Check any automations that generate images before changing the connection.
+
+### Adding an account
+
 1. Go to **Settings → Devices & services**.
 2. Select **Add integration**.
 3. Search for **ChatGPT OAuth**.
-4. Enter a friendly name and select a model.
+4. Enter a friendly name, choose a connection and select a model.
 5. Choose whether the Assist agent may inspect and control entities exposed to Assist.
 6. Choose whether Assist may use this integration's AI Task entity and cameras or image entities exposed to Assist.
 7. Optionally allow restart-safe reminders and delayed device on/off actions.
@@ -106,17 +116,20 @@ The internal integration domain remains `openai_oauth_conversation` for backward
 12. Choose the default OpenAI web-search mode, search context size, whether sources should appear in response text, live-access behavior, and whether approximate Home Assistant location may be used.
 13. Optionally select entities that a restricted Jinja system prompt may read, then customize the prompt.
 14. Choose a thinking level supported by the selected model.
-15. Open the displayed ChatGPT sign-in link.
-16. Complete sign-in in the browser.
-17. The browser will finish at a localhost callback page. It may display a connection error; that is expected because the callback is intended for the local Codex client.
-18. Copy the **entire callback URL** from the address bar and paste it into Home Assistant.
+15. For either API option, enter the key in **OpenAI API settings** and choose the **API image generation model**. Setup checks [permission to list models](https://developers.openai.com/api/reference/resources/models/methods/list) without generating content. Give the key access to the endpoints you plan to use. A successful check does not guarantee access to every model.
+16. If using OAuth, open the displayed sign-in link and complete sign-in. The browser may show a connection error at the localhost callback page. Copy the **entire callback URL** from the address bar and paste it into Home Assistant. API-only setup skips this step.
 
-The callback URL contains a short-lived authorization code. Treat it as sensitive and do not post it in issues or logs.
+Keep the callback URL and API key private. Enter them only in Home Assistant.
 
 ## Supported models and thinking levels
 
 | Model | Available thinking levels | Default |
 |---|---|---|
+| GPT-6.3 Astra (`gpt-6.3-astra`) | Low, Medium, High, Extra high, Max | Low |
+| GPT-6.2 Sol (`gpt-6.2-sol`) | Low, Medium, High, Extra high, Max | Low |
+| GPT-6.1 Terra (`gpt-6.1-terra`) | Low, Medium, High, Extra high, Max | Low |
+| GPT-6.2 Astra (`gpt-6.2-astra`) | Low, Medium, High, Extra high, Max | Low |
+| GPT-6.1 Sol (`gpt-6.1-sol`) | Low, Medium, High, Extra high, Max | Low |
 | GPT-6 Astra (`gpt-6-astra`) | Low, Medium, High, Extra high, Max | Low |
 | GPT-6 Sol (`gpt-6-sol`) | Low, Medium, High, Extra high, Max | Medium |
 | GPT-6 Luna (`gpt-6-luna`) | Low, Medium, High, Extra high, Max | Medium |
@@ -125,49 +138,61 @@ The callback URL contains a short-lived authorization code. Treat it as sensitiv
 | GPT-5.6 Luna (`gpt-5.6-luna`) | Low, Medium, High, Extra high, Max | Medium |
 | GPT-5.5 (`gpt-5.5`) | Low, Medium, High, Extra high | Medium |
 
-The setup and reconfiguration screens only show levels compatible with the selected model. `Ultra` uses the model's `Max` reasoning level; Codex's separate subagent-delegation runtime is not available inside Home Assistant.
+Use **Reconfigure** on the account or an assistant profile to change models.
+For everyday Assist requests, try **GPT-6.2 Sol**. For more complex tasks, try
+**GPT-6.3 Astra**. Select **GPT-6.1 Terra** for fast image analysis. See
+[OpenAI's Codex model guide](https://learn.chatgpt.com/docs/models?surface=cli)
+for availability by product. Account access, workspace policy and rollout can limit
+the models available through ChatGPT OAuth.
 
-Model and web-search availability are controlled by the hosted service and the signed-in account. A listed capability can be temporarily unavailable or restricted by a workspace policy.
+The account model also handles native text and structured AI Tasks. **Generate
+content**, **Analyze image** and **Web search** accept a `model` override for
+one call. Upgrades keep saved selections, including the separate image model.
 
-### GPT-6 Sol and Luna
-
-Select either model in the account or assistant profile's **Reconfigure** screen, or use `gpt-6-sol` or `gpt-6-luna` as the `model` override on **Generate content**, **Analyze image**, and **Web search**. Native AI Tasks use the account's selected model. Existing model selections and the separate image generation model are preserved on upgrade.
-
-Both models use the full Responses request format for text, structured data, Assist tools, web search, and image analysis. Image generation and editing keep using the separately selected GPT Image tool. The integration offers Low through Max thinking levels for both models; it does not implement Codex's separate Ultra delegation runtime. Medium is the default for each new model.
-
-These identifiers follow OpenAI's [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) and [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) documentation. This integration currently offers Low through Max for each model. Availability through this unofficial OAuth endpoint depends on the signed-in account, workspace settings, and rollout. Update through HACS and restart Home Assistant before selecting a new model.
-
-This release sends `0.155.1` in the Codex-compatible request `version` and `User-Agent` headers, matching the newest CLI version listed in the [official Codex changelog](https://learn.chatgpt.com/docs/changelog) when this release was prepared. Home Assistant sends requests itself, so no separate Codex CLI installation is needed. A newer client identity alone cannot grant model access before the account's rollout reaches the hosted backend.
-
-### GPT-6 Astra
-
-Select **GPT-6 Astra** when configuring or reconfiguring the account or an assistant profile. Existing model selections are not changed by an upgrade. This integration uses **Low** as Astra's default thinking level for voice-oriented use; choose a higher level when needed.
-
-The canonical model identifier is `gpt-6-astra`. It is accepted by the `model` override on `generate_content`, `analyze_image`, and `web_search`. Native AI Tasks use the account's configured model. Astra is wired into the existing Assist tools, text and structured-data generation, image/PDF analysis, web search, and image-generation/editing paths. Image generation still uses the hosted image-generation tool, including the existing ten-reference-image limit.
-
-Astra uses the full Responses request format rather than the GPT-5.6 Responses Lite path. Only `low`, `medium`, `high`, `xhigh`, and `max` are offered; `none`, `minimal`, and `ultra` are not supported Astra values. Existing source-display settings, entity exposure, permissions, tool limits, and Home Assistant schema-compatibility fixes remain in effect.
-
-These model settings follow [OpenAI's Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6-astra) and [migration guidance](https://developers.openai.com/api/docs/guides/latest-model). This integration uses an unofficial ChatGPT/Codex OAuth endpoint: an API capability listing does not guarantee that every signed-in account can use it there. Astra access and hosted-tool availability still depend on the account, workspace, and backend. Adding the model does not add Realtime audio, computer use, asynchronous tool execution, or a separate Astra Pro mode.
+Choose a thinking level on the next screen. The five GPT-6.1 through GPT-6.3
+options default to Low, following the [Codex model catalog](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json).
+With OAuth these models use Responses Lite for ordinary text, vision, structured output
+and Home Assistant tools. Web search uses full Responses. API-only accounts
+use the [Responses API](https://developers.openai.com/api/docs/models) with
+`store: false` and streaming for all of these tasks. On older models
+that offer Ultra, the integration sends Max reasoning. Home Assistant does
+not run Codex's subagent delegation or persistent mode.
 
 ## Image generation models
 
-Under **Settings → Devices & services → ChatGPT OAuth → Reconfigure**, select
-**Image generation model** on the account (default assistant) configuration:
+### With API image generation enabled
 
-| Image generation model | OAuth request identifier |
-|---|---|
-| GPT Image 2 (default) | `gpt-image-2` |
-| GPT Image 2.5 | `gpt-image-2.5` |
+Choose **API image generation model** on the **OpenAI API settings** screen.
+The [Images API](https://developers.openai.com/api/docs/guides/image-generation)
+receives the prompt and any reference images directly. Flare prioritizes speed
+and Sunburst prioritizes fine detail. The choices are GPT Image 2.6 Flare
+(default), 2.6 Sunburst, 2.5 Flare, 2.5 Sunburst and GPT Image 2.
+The OAuth image setting is saved separately and has no effect in either API mode.
 
-OAuth uses the unified `gpt-image-2.5` identifier. **Flare and Sunburst are API-only
-variants and are not offered here.** This integration does not switch to API-key
-billing. OpenAI's [Images 2.5 announcement](https://openai.com/index/introducing-chatgpt-images-2-5/)
-distinguishes the ChatGPT/Codex release from the separate API variants.
+### With ChatGPT OAuth only
 
-The image model is separate from the conversation/reasoning model. For example,
-GPT-6 Astra can coordinate the request while the hosted image tool requests
-GPT Image 2.5. The image identifier is sent in `tools[].model`, not as the top-level
-Responses `model` or as a prompt hint.
+In **Settings → Devices & services → ChatGPT OAuth → Reconfigure**, choose
+**Image generation model** on the account that provides the AI Task entity.
+
+| Image generation model | Request identifier | How it runs |
+|---|---|---|
+| GPT Image 2 (default) | `gpt-image-2` | Hosted Responses tool |
+| GPT Image 2.5 | `gpt-image-2.5` | Hosted Responses tool |
+| GPT Image 2.6 Flare (experimental) | `gpt-image-2.6-flare` | Codex Images, optimized for speed |
+| GPT Image 2.6 Sunburst (experimental) | `gpt-image-2.6-sunburst` | Codex Images, optimized for detail and precise edits |
+
+The integration sends the experimental 2.6 IDs directly to the signed-in
+[Codex image generation and edit routes](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/endpoint/images.rs).
+OpenAI has not confirmed that these routes accept either 2.6 ID for every
+ChatGPT plan. If the account rejects one, select GPT Image 2 or 2.5 manually.
+The integration never retries with a different model.
+
+GPT Image 2 and 2.5 use the account's conversation model to coordinate the
+request. The renderer is selected in `tools[].model`. For GPT Image 2.6 the
+prompt and reference images go straight to Codex Images, so changing the
+conversation model or thinking level does not affect that image request.
+
+### Using the selected image model
 
 The account setting applies to `ai_task.generate_image`, edits with up to ten
 reference images, and Assist image requests delegated to that account's AI Task
@@ -191,18 +216,10 @@ Choose your actual AI Task entity ID in the action editor. The account's
 metadata uses the backend-reported image model when present, otherwise the
 requested model; it is not independent confirmation of backend routing.
 
-On upgrade from v1.10.0, saved Flare or Sunburst account selections are corrected
-to `gpt-image-2.5`. A saved GPT Image 2 selection remains unchanged, and accounts
-without an image setting still default to GPT Image 2. Credentials, conversation
-profiles, permissions, and other settings are retained. This is a one-time
-configuration correction, not an automatic fallback after a failed image request.
-Explicit API-only model overrides are rejected.
-
-The integration does not remove the selected image model or retry a different
-model after rejection. Actual availability and honoring the tool override depend
-on the signed-in account and unofficial hosted backend. Automated tests exercise
-configuration and request construction; no private OAuth image request has been
-performed as part of release validation.
+Upgrades preserve OAuth credentials, profiles, entity IDs and permissions.
+OAuth accounts without an image setting continue to use GPT Image 2. The original
+v1.10.0 GPT Image **2.5** Flare and Sunburst settings still migrate to the
+unified `gpt-image-2.5` identifier. They never opt an account into 2.6.
 
 ## OpenAI web search
 
@@ -269,7 +286,7 @@ For free-text tasks, source formatting follows the integration setting. With the
     query: >-
       What is the latest stable Home Assistant release, and what are its most
       important breaking changes?
-    model: gpt-5.6-terra
+    model: gpt-6.2-sol
     reasoning_effort: high
     web_search_context_size: high
     web_search_include_sources: false
@@ -671,7 +688,7 @@ The actions below use the backward-compatible domain `openai_oauth_conversation`
   data:
     config_entry: 0123456789abcdef0123456789abcdef
     prompt: Summarize today's household reminders in one paragraph.
-    model: gpt-5.6-terra
+    model: gpt-6.1-terra
     reasoning_effort: medium
     web_search_mode: configured
     web_search_include_sources: false
@@ -709,17 +726,18 @@ The response includes `text`, `response_text`, `raw_text`, `cited_text`, `citati
 
 Open **Settings → Devices & services → ChatGPT OAuth** and use:
 
-- **Reconfigure** to change the entry name, model, Home Assistant control access, AI Task and exposed-camera access, persistent scheduled actions, selected scripts, local skill packs, system prompt, thinking level, source-display behavior, or other web-search defaults.
-- **Reauthenticate** when Home Assistant reports that the OAuth session has expired or been revoked.
-- **Download diagnostics** when filing a bug report. Diagnostics exclude tokens, account identifiers, prompts, attachments, conversation text, search queries, source contents, and generated output.
+- **Reconfigure** to change the connection, API key, image model, entry name, conversation model, Home Assistant control access, AI Task and exposed-camera access, persistent scheduled actions, selected scripts, local skill packs, system prompt, thinking level, source-display behavior, or other web-search defaults.
+- **Reauthenticate** to renew a ChatGPT session or replace a rejected API-only key. For a mixed connection, replace the API key using **Reconfigure**.
+- Leave the optional key field blank to keep an existing key. Saving **ChatGPT OAuth only** removes the key and API image selection from the entry. Switching an existing OAuth account to API-only keeps its OAuth credentials for switching back.
+- **Download diagnostics** when filing a bug report. Diagnostics exclude API keys, tokens, account identifiers, prompts, attachments, conversation text, search queries, source contents, and generated output.
 
 ## Privacy and security
 
-Prompts, enabled Home Assistant tool context, images, PDFs, and web-search queries used in a request are transmitted to the hosted ChatGPT service. When live web access is enabled, the search service may retrieve external pages. Review the service's terms and privacy controls before sending sensitive content.
+Prompts, enabled Home Assistant tool context, images, PDFs, and web-search queries used in a request are sent to ChatGPT or the OpenAI API according to the selected connection. When live web access is enabled, the search service may retrieve external pages. Review the service's terms and privacy controls before sending sensitive content.
 
 - Web content is untrusted and may contain prompt-injection attempts. Treat searched instructions as advisory and verify important results.
 - Approximate location sharing sends only Home Assistant's country and time zone. Precise location sharing is a separate, disabled-by-default option that sends exact latitude, longitude, and the configured home name. Home Assistant does not expose a separate street-address field, but exact coordinates can identify the home address.
-- OAuth access tokens and refresh tokens are stored in Home Assistant's config-entry storage.
+- API keys, OAuth access tokens and refresh tokens are stored in Home Assistant's config-entry storage.
 - Do not expose `.storage`, callback URLs, debug logs containing credentials, or unredacted request captures.
 - Only expose the Home Assistant entities that the Assist agent genuinely needs.
 - AI Task camera tools can access only exposed camera/image entities, use one on-demand still per analysis call, and honor the initiating user's entity permissions.
@@ -735,7 +753,7 @@ Prompts, enabled Home Assistant tool context, images, PDFs, and web-search queri
 
 ## Limitations
 
-- This integration depends on an unofficial hosted backend rather than a documented public OpenAI API contract.
+- ChatGPT OAuth depends on an unofficial hosted backend. API access depends on project permissions, billing and model availability.
 - Backend request formats, model availability, search availability, usage limits, and OAuth behavior can change independently of this repository.
 - A ChatGPT subscription does not guarantee unlimited usage or access to every listed model or search mode.
 - Search citations and source coverage are produced by the hosted model and search service; they do not guarantee that every claim is correct or exhaustively sourced.
@@ -747,6 +765,10 @@ Prompts, enabled Home Assistant tool context, images, PDFs, and web-search queri
 - The integration does not provide code interpreter, speech-to-text, or text-to-speech services.
 
 ## Troubleshooting
+
+### API setup or requests fail
+
+Confirm the project key has Models read permission and permission to use the selected endpoints. Check the project’s model access, available quota and [usage](https://platform.openai.com/usage). If only an image request fails, check **API image generation model**. A failed request stays on its selected connection.
 
 ### The integration does not appear after installation
 
@@ -808,9 +830,19 @@ Start **Reauthenticate** from the integration entry. Use the newly generated sig
 
 Use **Reconfigure** and select a combination shown by the integration. The hosted service can also restrict a model for a particular account or temporarily remove access.
 
-### GPT-6 Astra requires a newer version of Codex
+### The model requires a newer version of Codex
 
-Update **ChatGPT OAuth** to **1.10.2 or later** through HACS and restart Home Assistant Core. The integration sends its own Codex compatibility version with requests; updating the Codex app or CLI on another computer does not change it. Version 1.10.2 updates that value to `0.153.4`, a release with Astra support in the [official Codex changelog](https://learn.chatgpt.com/docs/changelog). Keep your selected reasoning and image models; no new login is required.
+Update this integration and restart Home Assistant Core. Version 1.12.0 sends
+`0.180.0` in both Codex compatibility headers, following the
+[Codex changelog](https://learn.chatgpt.com/docs/changelog). A separate CLI
+installation cannot change these requests. The account must also have access
+to the selected model.
+
+### Assist reports a missing OpenAPI schema converter
+
+Home Assistant 2026.10 changed how integrations access the schema converter.
+Version 1.12.0 uses the converter shipped with Core. Restart Home Assistant
+after installing the update. No manual Python package installation is needed.
 
 ### Web search is not used
 
@@ -841,9 +873,11 @@ Confirm that:
 
 ### Reporting a problem
 
-Download diagnostics from the integration entry and attach them to a GitHub issue. Never attach `.storage` files, callback URLs, access tokens, refresh tokens, complete request bodies, or unreviewed debug logs.
+Download diagnostics from the integration entry and attach them to a GitHub issue. Never attach `.storage` files, callback URLs, API keys, access tokens, refresh tokens, complete request bodies, or unreviewed debug logs.
 
 ## Upgrading
+
+- Upgrading to 1.13.0 keeps existing accounts on OAuth and preserves entity IDs. API billing requires an explicit connection change and a key.
 
 - Upgrading from 1.7.1 to 1.8.0 preserves existing profiles and adds persistent scheduled actions as disabled and local skill selections as empty. No new tool, device, file, web-search, or prompt access is granted until explicitly configured.
 - Upgrading from 1.5.0 to 1.6.0 preserves existing settings and adds AI Task/camera tools as a disabled-by-default privacy option.
@@ -864,7 +898,7 @@ Review and cancel any scheduled items before removing the integration. Removing 
 2. Remove the integration from HACS, or delete `/config/custom_components/openai_oauth_conversation` for a manual installation.
 3. Restart Home Assistant.
 
-Removing the Home Assistant entry does not revoke the ChatGPT session outside Home Assistant. Use the account's own security controls when session revocation is required.
+Removing the Home Assistant entry leaves the external ChatGPT session and any project key active. Revoke unused keys in the [OpenAI dashboard](https://platform.openai.com/api-keys). Use the account's own security controls when session revocation is required.
 
 ## Support and contributing
 

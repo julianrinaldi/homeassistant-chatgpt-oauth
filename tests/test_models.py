@@ -19,6 +19,16 @@ from custom_components.openai_oauth_conversation.models import (
 @pytest.mark.parametrize(
     ("model", "levels", "default"),
     [
+        *[
+            (model, ("low", "medium", "high", "xhigh", "max"), "low")
+            for model in (
+                "gpt-6.3-astra",
+                "gpt-6.2-astra",
+                "gpt-6.2-sol",
+                "gpt-6.1-sol",
+                "gpt-6.1-terra",
+            )
+        ],
         (
             "gpt-6-sol",
             ("low", "medium", "high", "xhigh", "max"),

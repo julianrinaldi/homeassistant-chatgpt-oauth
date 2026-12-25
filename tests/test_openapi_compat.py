@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from types import SimpleNamespace
 
 from homeassistant.helpers import llm
@@ -12,6 +13,33 @@ from custom_components.openai_oauth_conversation import openapi_compat
 from custom_components.openai_oauth_conversation.exceptions import (
     RequestValidationError,
 )
+
+
+def test_uses_probatio_without_core_reexports(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core 2026.10 no longer exports the converter or sentinel on helpers.llm."""
+    for name in ("convert", "to_openapi", "UNSUPPORTED"):
+        monkeypatch.delattr(llm, name, raising=False)
+    active, foreign = object(), object()
+
+    def convert(schema, *, custom_serializer, openapi_version):
+        assert openapi_version == "3.1.0"
+        assert custom_serializer(schema) is active
+        return {"type": "object", "properties": {}}
+
+    monkeypatch.setattr(
+        openapi_compat,
+        "probatio",
+        SimpleNamespace(to_openapi=convert, UNSUPPORTED=active),
+    )
+    monkeypatch.setattr(
+        openapi_compat,
+        "_known_unsupported_sentinels",
+        lambda _active: (active, foreign),
+    )
+    converted = openapi_compat.convert_tool_parameters(
+        object(), lambda _value: foreign, tool_name="TestTool"
+    )
+    assert converted == {"type": "object", "properties": {}}
 
 
 def test_uses_core_converter_and_normalizes_foreign_sentinel(
@@ -34,15 +62,6 @@ def test_uses_core_converter_and_normalizes_foreign_sentinel(
     def stale_converter(*_args, **_kwargs):
         raise AssertionError("The stale converter must not be used")
 
-    real_import_module = openapi_compat.importlib.import_module
-
-    def fake_import_module(name: str):
-        if name == "voluptuous_openapi":
-            return SimpleNamespace(UNSUPPORTED=foreign_unsupported)
-        if name == "probatio":
-            return SimpleNamespace(UNSUPPORTED=active_unsupported)
-        return real_import_module(name)
-
     monkeypatch.setattr(
         llm,
         "to_openapi",
@@ -61,10 +80,10 @@ def test_uses_core_converter_and_normalizes_foreign_sentinel(
         active_unsupported,
         raising=False,
     )
-    monkeypatch.setattr(
-        openapi_compat.importlib,
-        "import_module",
-        fake_import_module,
+    monkeypatch.setitem(
+        sys.modules,
+        "voluptuous_openapi",
+        SimpleNamespace(UNSUPPORTED=foreign_unsupported),
     )
 
     converted = openapi_compat.convert_tool_parameters(

@@ -260,6 +260,10 @@ class ChatGPTOAuthConversationEntity(
                         skill_policy.confirmation_policy == CONFIRMATION_ALWAYS
                     ),
                 )
+            # Core can cache the previous API by agent, user, device and API ID.
+            # A matching ID does not mean the same tools are still authorized:
+            # confirmation, entity scope and the rendered prompt are per message.
+            chat_log.llm_api = None
             try:
                 await chat_log.async_provide_llm_data(
                     llm_context,

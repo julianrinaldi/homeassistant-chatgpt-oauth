@@ -36,13 +36,12 @@ async def iter_sse_json(
         if not data_lines:
             return None
         raw_data = data_lines[0] if len(data_lines) == 1 else b"\n".join(data_lines)
+        if raw_data == b"[DONE]":
+            return None
         try:
             parsed = json.loads(raw_data)
         except (UnicodeDecodeError, json.JSONDecodeError):
-            LOGGER.debug(
-                "Ignoring a non-JSON SSE payload: %s",
-                raw_data[:200].decode("utf-8", "replace"),
-            )
+            LOGGER.debug("Ignoring a non-JSON SSE payload (%d bytes)", len(raw_data))
             return None
         return parsed if isinstance(parsed, dict) else None
 

@@ -30,6 +30,11 @@ from .auth import (
 )
 from .client import ChatGPTOAuthClient
 from .const import (
+    CONF_ACCESS_TOKEN,
+    CONF_ACCOUNT_ID,
+    CONF_API_IMAGE_MODEL,
+    CONF_API_KEY,
+    CONF_CONNECTION_MODE,
     CONF_ENABLE_AI_MEDIA_TOOLS,
     CONF_ENABLE_HASS_CONTROL,
     CONF_ENABLE_HISTORY_TOOLS,
@@ -48,6 +53,7 @@ from .const import (
     CONF_PROMPT,
     CONF_PROMPT_TEMPLATE_ENTITIES,
     CONF_REASONING_EFFORT,
+    CONF_REFRESH_TOKEN,
     CONF_SELECTED_SCRIPT_ENTITIES,
     CONF_WEB_SEARCH_CONTEXT_SIZE,
     CONF_WEB_SEARCH_INCLUDE_SOURCES,
@@ -55,6 +61,9 @@ from .const import (
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_USE_HASS_LOCATION,
     CONF_WEB_SEARCH_USE_HASS_PRECISE_LOCATION,
+    CONNECTION_API,
+    CONNECTION_MODES,
+    CONNECTION_OAUTH,
     DEFAULT_IMAGE_MODEL,
     DEFAULT_MEMORY_MAX_CHARACTERS,
     DEFAULT_MEMORY_MAX_TURNS,
@@ -85,7 +94,14 @@ from .exceptions import (
     RequestTimeoutError,
     RequestValidationError,
 )
-from .image_models import IMAGE_MODELS, migrate_legacy_image_model, validate_image_model
+from .image_models import (
+    API_IMAGE_MODELS,
+    DEFAULT_API_IMAGE_MODEL,
+    IMAGE_MODELS,
+    migrate_legacy_image_model,
+    validate_api_image_model,
+    validate_image_model,
+)
 from .local_skills import async_load_local_skill_catalog
 from .models import (
     MODEL_PROFILES,
@@ -370,9 +386,10 @@ def _parse_profile_form(
 
 
 def _account_defaults(source: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Add the account-level image setting without leaking it into profiles."""
+    """Add non-secret connection settings only to the account form."""
     source = source or {}
     defaults = profile_data_defaults(source)
+    defaults[CONF_CONNECTION_MODE] = source.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
     defaults[CONF_IMAGE_MODEL] = migrate_legacy_image_model(
         source.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL)
     )
@@ -394,6 +411,13 @@ def _account_schema(
     fields: dict[Any, Any] = {}
     for key, validator in profile_fields.items():
         fields[key] = validator
+        if key.schema == "name":
+            fields[
+                vol.Required(
+                    CONF_CONNECTION_MODE,
+                    default=defaults.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH),
+                )
+            ] = vol.In(CONNECTION_MODES)
         if key.schema == CONF_MODEL:
             fields[
                 vol.Optional(
@@ -410,9 +434,14 @@ def _parse_account_form(
     defaults: Mapping[str, Any],
     fallback_name: str,
 ) -> tuple[str, dict[str, Any]]:
-    """Persist the image model independently of the conversation profile."""
+    """Persist the account connection and image model outside profile settings."""
     name, data = _parse_profile_form(
         user_input, defaults=defaults, fallback_name=fallback_name
+    )
+    data[CONF_CONNECTION_MODE] = vol.In(CONNECTION_MODES)(
+        user_input.get(
+            CONF_CONNECTION_MODE, defaults.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
+        )
     )
     data[CONF_IMAGE_MODEL] = validate_image_model(
         user_input.get(
@@ -428,7 +457,6 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 14
 
     _oauth_input: dict[str, Any]
-    _reconfigure_input: dict[str, Any]
     _oauth_state: str
     _code_verifier: str
     _authorize_url: str
@@ -446,7 +474,7 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
         self,
         user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Collect default assistant behavior before OAuth authentication."""
+        """Collect default assistant behavior and the account connection mode."""
         defaults = _account_defaults()
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -497,7 +525,7 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "unsupported_reasoning"
             else:
                 self._oauth_input[CONF_REASONING_EFFORT] = effort
-                return await self.async_step_auth_manual()
+                return await self._async_after_reasoning()
 
         return self.async_show_form(
             step_id="reasoning",
@@ -513,6 +541,78 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "model": get_model_profile(model).display_name,
             },
+        )
+
+    def _existing_entry(self) -> ConfigEntry | None:
+        """Resolve the current entry again after each interactive step."""
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            return self._get_reconfigure_entry()
+        if self.source == config_entries.SOURCE_REAUTH:
+            return self._get_reauth_entry()
+        return None
+
+    async def _async_after_reasoning(self) -> ConfigFlowResult:
+        """Collect API credentials only for connections that explicitly use them."""
+        if self._oauth_input[CONF_CONNECTION_MODE] != CONNECTION_OAUTH:
+            return await self.async_step_api_settings()
+        return await self._async_finish_account()
+
+    async def async_step_api_settings(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Validate API credentials without generating billable content."""
+        entry = self._existing_entry()
+        saved = entry.data if entry else {}
+        stored_key = (
+            saved.get(CONF_API_KEY)
+            if self.source == config_entries.SOURCE_RECONFIGURE
+            else None
+        )
+        image_model = saved.get(CONF_API_IMAGE_MODEL, DEFAULT_API_IMAGE_MODEL)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            api_key = (user_input.get(CONF_API_KEY) or "").strip() or stored_key
+            try:
+                image_model = validate_api_image_model(
+                    user_input.get(CONF_API_IMAGE_MODEL, image_model)
+                )
+                if not api_key:
+                    raise AuthenticationError("An API key is required")
+                credentials = {CONF_API_KEY: api_key, CONF_API_IMAGE_MODEL: image_model}
+                temporary = _TemporaryEntry(
+                    data={**self._oauth_input, **credentials},
+                    title=self._oauth_input["name"],
+                )
+                await ChatGPTOAuthClient(
+                    self.hass, temporary, session=async_get_clientsession(self.hass)
+                ).async_validate_api_key()
+            except AuthenticationError:
+                errors[CONF_API_KEY] = "invalid_api_key"
+            except ValueError:
+                errors["base"] = "unsupported_profile_settings"
+            except ChatGPTOAuthError as err:
+                errors["base"] = _flow_error(err)
+            else:
+                self._oauth_input.update(credentials)
+                return await self._async_finish_account()
+
+        key_field = vol.Optional if stored_key else vol.Required
+        return self.async_show_form(
+            step_id="api_settings",
+            data_schema=vol.Schema(
+                {
+                    key_field(CONF_API_KEY): selector.TextSelector(
+                        selector.TextSelectorConfig(
+                            type=selector.TextSelectorType.PASSWORD
+                        )
+                    ),
+                    vol.Required(CONF_API_IMAGE_MODEL, default=image_model): vol.In(
+                        API_IMAGE_MODELS
+                    ),
+                }
+            ),
+            errors=errors,
         )
 
     async def async_step_auth_manual(
@@ -544,7 +644,7 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
                         code=code,
                         code_verifier=self._code_verifier,
                     )
-                    return await self._async_finish_oauth(token_data)
+                    return await self._async_finish_account(token_data)
                 except ChatGPTOAuthError as err:
                     errors["base"] = _flow_error(err)
 
@@ -555,14 +655,17 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"authorize_url": self._authorize_url},
         )
 
-    async def _async_finish_oauth(
+    async def _async_finish_account(
         self,
-        token_data: OAuthTokenData,
+        token_data: OAuthTokenData | None = None,
     ) -> ConfigFlowResult:
-        """Validate the authenticated backend and create or update an entry."""
+        """Finish all required authentication before committing account changes."""
+        entry = self._existing_entry()
+        mode = self._oauth_input[CONF_CONNECTION_MODE]
+        title = self._oauth_input["name"]
         model = self._oauth_input[CONF_MODEL]
         data = {
-            **token_data.as_config_data(),
+            **(entry.data if entry else {}),
             **{key: value for key, value in self._oauth_input.items() if key != "name"},
             CONF_REASONING_EFFORT: normalize_reasoning_effort(
                 model,
@@ -570,47 +673,52 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
         }
         data.pop(LEGACY_OUTPUT_LIMIT_KEY, None)
+        if mode == CONNECTION_OAUTH:
+            data.pop(CONF_API_KEY, None)
+            data.pop(CONF_API_IMAGE_MODEL, None)
+        elif data.get(CONF_API_KEY):
+            self._async_abort_entries_match({CONF_API_KEY: data[CONF_API_KEY]})
 
-        temporary_entry = _TemporaryEntry(
-            data=data,
-            title=self._oauth_input.get("name", DEFAULT_NAME),
-        )
-        try:
+        if token_data is not None:
+            if (
+                data.get(CONF_ACCOUNT_ID)
+                and data[CONF_ACCOUNT_ID] != token_data.account_id
+            ):
+                return self.async_abort(reason="unique_id_mismatch")
+            if token_data.account_id:
+                self._async_abort_entries_match(
+                    {CONF_ACCOUNT_ID: token_data.account_id}
+                )
+            data.update(token_data.as_config_data())
             await ChatGPTOAuthClient(
                 self.hass,
-                temporary_entry,
+                _TemporaryEntry(data=data, title=title),
                 session=async_get_clientsession(self.hass),
             ).async_test_connection()
-        except ChatGPTOAuthError as err:
-            return self.async_show_form(
-                step_id="auth_manual",
-                data_schema=vol.Schema({vol.Required("callback_url"): str}),
-                errors={"base": _flow_error(err)},
-                description_placeholders={"authorize_url": self._authorize_url},
-            )
+        elif mode != CONNECTION_API and not (
+            data.get(CONF_ACCESS_TOKEN) and data.get(CONF_REFRESH_TOKEN)
+        ):
+            return await self.async_step_auth_manual()
 
-        if self.context.get("source") == config_entries.SOURCE_REAUTH:
-            entry = self._get_reauth_entry()
-            new_data = dict(entry.data)
-            new_data.update(data)
-            result = self.async_update_and_abort(
-                entry,
-                data=new_data,
-                reason="reauth_successful",
-            )
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        if entry is not None:
+            result = self.async_update_and_abort(entry, data=data, title=title)
+            if self.source == config_entries.SOURCE_REAUTH:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
             return result
 
-        unique_id = (
-            token_data.account_id
-            or hashlib.sha256(token_data.refresh_token.encode("utf-8")).hexdigest()[:32]
-        )
+        if token_data is None:
+            # API keys rotate independently of the entry's identity.
+            unique_id = f"api-{secrets.token_hex(16)}"
+        else:
+            unique_id = (
+                token_data.account_id
+                or hashlib.sha256(token_data.refresh_token.encode("utf-8")).hexdigest()[
+                    :32
+                ]
+            )
         await self.async_set_unique_id(unique_id)
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(
-            title=self._oauth_input.get("name", DEFAULT_NAME),
-            data=data,
-        )
+        return self.async_create_entry(title=title, data=data)
 
     async def async_step_reconfigure(
         self,
@@ -631,7 +739,7 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             except (ValueError, vol.Invalid):
                 errors["base"] = "unsupported_profile_settings"
             else:
-                self._reconfigure_input = {"name": name, **data}
+                self._oauth_input = {"name": name, **data}
                 return await self.async_step_reconfigure_reasoning()
 
         return self.async_show_form(
@@ -653,7 +761,7 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Update the model-compatible thinking level."""
         entry = self._get_reconfigure_entry()
-        model = self._reconfigure_input[CONF_MODEL]
+        model = self._oauth_input[CONF_MODEL]
         current_effort = normalize_reasoning_effort(
             model,
             entry.data.get(CONF_REASONING_EFFORT),
@@ -669,21 +777,8 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             except ValueError:
                 errors["base"] = "unsupported_reasoning"
             else:
-                new_data = dict(entry.data)
-                new_data.update(
-                    {
-                        key: value
-                        for key, value in self._reconfigure_input.items()
-                        if key != "name"
-                    }
-                )
-                new_data[CONF_REASONING_EFFORT] = effort
-                new_data.pop(LEGACY_OUTPUT_LIMIT_KEY, None)
-                return self.async_update_and_abort(
-                    entry,
-                    data=new_data,
-                    title=self._reconfigure_input["name"],
-                )
+                self._oauth_input[CONF_REASONING_EFFORT] = effort
+                return await self._async_after_reasoning()
 
         return self.async_show_form(
             step_id="reconfigure_reasoning",
@@ -712,6 +807,8 @@ class ChatGPTOAuthConfigFlow(ConfigFlow, domain=DOMAIN):
             "name": entry.title,
             **defaults,
         }
+        if defaults[CONF_CONNECTION_MODE] == CONNECTION_API:
+            return await self.async_step_api_settings()
         return await self.async_step_auth_manual()
 
 

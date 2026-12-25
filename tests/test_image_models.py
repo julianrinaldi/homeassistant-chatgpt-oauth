@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, patch
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.exceptions import ServiceValidationError
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from custom_components.openai_oauth_conversation import client as client_module
@@ -48,11 +47,14 @@ from custom_components.openai_oauth_conversation.exceptions import (
 )
 from custom_components.openai_oauth_conversation.image_models import (
     IMAGE_MODELS,
+    RESPONSES_IMAGE_MODELS,
     SUPPORTED_IMAGE_MODELS,
     validate_image_model,
 )
 from custom_components.openai_oauth_conversation.models import MODEL_PROFILES
 from custom_components.openai_oauth_conversation.responses import ChatGPTImageResponse
+
+from . import MockConfigEntry
 
 ASTRA = "gpt-6-astra"
 PNG = (
@@ -93,10 +95,12 @@ def _events(monkeypatch, *, reported_model: str | None = None):
     monkeypatch.setattr(client_module, "iter_sse_json", events)
 
 
-def test_catalog_has_only_the_two_oauth_renderers() -> None:
+def test_image_catalog_is_separate_from_text_models() -> None:
     assert SUPPORTED_IMAGE_MODELS == (
         "gpt-image-2",
         "gpt-image-2.5",
+        "gpt-image-2.6-flare",
+        "gpt-image-2.6-sunburst",
     )
     assert not set(IMAGE_MODELS) & set(MODEL_PROFILES)
     assert DEFAULT_IMAGE_MODEL == "gpt-image-2"
@@ -149,10 +153,11 @@ def test_existing_accounts_default_to_image_2(hass) -> None:
     assert _account_defaults()[CONF_IMAGE_MODEL] == DEFAULT_IMAGE_MODEL
 
 
-@pytest.mark.parametrize("model", SUPPORTED_IMAGE_MODELS)
+@pytest.mark.parametrize("model", RESPONSES_IMAGE_MODELS)
 @pytest.mark.parametrize("image_count", [0, 10])
 @pytest.mark.parametrize(
-    "reasoning_model", [ASTRA, "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra"]
+    "reasoning_model",
+    [ASTRA, "gpt-6.3-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra"],
 )
 async def test_actual_request_and_image_decoding(
     hass, monkeypatch, model: str, image_count: int, reasoning_model: str
@@ -222,10 +227,10 @@ async def test_concurrent_request_overrides_are_isolated(hass, monkeypatch) -> N
                 image_model=model,
                 content=[{"type": "input_text", "text": "Create artwork"}],
             )
-            for model in SUPPORTED_IMAGE_MODELS
+            for model in RESPONSES_IMAGE_MODELS
         )
     )
-    assert set(captured) == set(SUPPORTED_IMAGE_MODELS)
+    assert set(captured) == set(RESPONSES_IMAGE_MODELS)
     assert client.image_model == DEFAULT_IMAGE_MODEL
     assert client.model == ASTRA
 
@@ -247,7 +252,10 @@ async def test_rejected_model_is_not_removed_or_substituted(hass, model: str) ->
             model=ASTRA, content=[{"type": "input_text", "text": "Create artwork"}]
         )
     assert len(called) == 1
-    assert called[0]["tools"][0]["model"] == model
+    if model in RESPONSES_IMAGE_MODELS:
+        assert called[0]["tools"][0]["model"] == model
+    else:
+        assert called[0]["model"] == model
 
 
 async def test_direct_client_also_enforces_ten_references(hass) -> None:

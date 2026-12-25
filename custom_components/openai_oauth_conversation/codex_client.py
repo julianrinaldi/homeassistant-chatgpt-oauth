@@ -26,7 +26,7 @@ from .client import (
     serialize_request_payload as _serialize_codex_payload,
 )
 from .content import file_bytes_part, image_bytes_part, image_url_part, text_part
-from .exceptions import ChatGPTOAuthError
+from .exceptions import AuthenticationError, ChatGPTOAuthError
 from .responses import (
     ChatGPTDataResponse,
     ChatGPTImageResponse,
@@ -135,7 +135,10 @@ def client_for_entry(
 
 async def refresh_token(hass: HomeAssistant, entry: ConfigEntryLike) -> str:
     """Return a valid access token for a config entry."""
-    return await client_for_entry(hass, entry).token_manager.async_get_access_token()
+    client = client_for_entry(hass, entry)
+    if client.uses_api_for_text:
+        raise AuthenticationError("API-only accounts do not use OAuth tokens.")
+    return await client.token_manager.async_get_access_token()
 
 
 async def create_response(

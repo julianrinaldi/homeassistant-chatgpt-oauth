@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from homeassistant.core import Context
 import pytest
-from pytest_homeassistant_custom_component.common import MockUser
 
 from custom_components.openai_oauth_conversation.const import DEFAULT_PROMPT
 from custom_components.openai_oauth_conversation.prompt_template import (
@@ -14,6 +13,8 @@ from custom_components.openai_oauth_conversation.prompt_template import (
 from custom_components.openai_oauth_conversation.request_context import (
     ResolvedRequestContext,
 )
+
+from . import MockUser
 
 
 async def test_prompt_template_uses_context_and_only_selected_states(hass) -> None:

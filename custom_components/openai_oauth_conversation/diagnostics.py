@@ -13,16 +13,27 @@ from .client import ChatGPTOAuthClient
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_ACCOUNT_ID,
+    CONF_API_IMAGE_MODEL,
+    CONF_API_KEY,
+    CONF_CONNECTION_MODE,
     CONF_EXPIRES,
     CONF_IMAGE_MODEL,
     CONF_REFRESH_TOKEN,
+    CONNECTION_API,
+    CONNECTION_OAUTH,
+    CONNECTION_OAUTH_API_IMAGES,
     DEFAULT_IMAGE_MODEL,
     DOMAIN,
     INTEGRATION_VERSION,
     MAX_IMAGE_ATTACHMENTS,
     SUBENTRY_TYPE_ASSISTANT,
 )
-from .image_models import IMAGE_MODELS
+from .image_models import (
+    API_IMAGE_MODELS,
+    CODEX_IMAGE_MODELS,
+    DEFAULT_API_IMAGE_MODEL,
+    IMAGE_MODELS,
+)
 from .local_skills import (
     LocalSkillCatalog,
     apply_local_skill_web_search_policy,
@@ -54,6 +65,7 @@ def _profile_diagnostics(
     *,
     subentry: ConfigSubentry | None,
     skill_catalog: LocalSkillCatalog,
+    api_text: bool,
 ) -> dict[str, Any]:
     """Return non-sensitive settings for one conversation profile."""
     model = get_model_profile(settings.model)
@@ -71,7 +83,9 @@ def _profile_diagnostics(
             "thinking_level": settings.reasoning_effort,
             "available_thinking_levels": list(model.reasoning_efforts),
             "default_text_transport": (
-                "responses_lite" if model.responses_lite else "responses"
+                "responses_lite"
+                if model.responses_lite and not api_text
+                else "responses"
             ),
             "web_search_transport": "responses",
             "supports_tools": model.supports_tools,
@@ -185,12 +199,20 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return useful diagnostics without credentials, prompts, or content."""
     runtime_data = getattr(entry, "runtime_data", None)
+    mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
+    api_images = mode in (CONNECTION_API, CONNECTION_OAUTH_API_IMAGES)
+    renderer = (
+        entry.data.get(CONF_API_IMAGE_MODEL, DEFAULT_API_IMAGE_MODEL)
+        if api_images
+        else entry.data.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL)
+    )
     skill_catalog = await async_load_local_skill_catalog(hass)
     profiles = [
         _profile_diagnostics(
             resolve_assistant_profile(entry),
             subentry=None,
             skill_catalog=skill_catalog,
+            api_text=mode == CONNECTION_API,
         )
     ]
     profiles.extend(
@@ -198,6 +220,7 @@ async def async_get_config_entry_diagnostics(
             resolve_assistant_profile(entry, subentry),
             subentry=subentry,
             skill_catalog=skill_catalog,
+            api_text=mode == CONNECTION_API,
         )
         for subentry in entry.subentries.values()
         if subentry.subentry_type == SUBENTRY_TYPE_ASSISTANT
@@ -219,13 +242,21 @@ async def async_get_config_entry_diagnostics(
             "assistant_profile_count": len(profiles),
         },
         "image_generation": {
-            "configured_model": entry.data.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL),
-            "available_models": list(IMAGE_MODELS),
+            "configured_model": renderer,
+            "available_models": list(API_IMAGE_MODELS if api_images else IMAGE_MODELS),
             "model_selection_scope": "account_ai_task_provider",
-            "transport": "responses",
+            "transport": (
+                "openai_images"
+                if api_images
+                else "codex_images"
+                if renderer in CODEX_IMAGE_MODELS
+                else "responses"
+            ),
             "automatic_model_fallback": False,
         },
         "authentication": {
+            "connection_mode": mode,
+            "has_api_key": bool(entry.data.get(CONF_API_KEY)),
             "has_access_token": bool(entry.data.get(CONF_ACCESS_TOKEN)),
             "has_refresh_token": bool(entry.data.get(CONF_REFRESH_TOKEN)),
             "has_account_id": bool(entry.data.get(CONF_ACCOUNT_ID)),

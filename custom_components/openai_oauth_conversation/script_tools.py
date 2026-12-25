@@ -22,7 +22,7 @@ from .const import (
     MAX_SCRIPT_TOOL_RESPONSE_CHARACTERS,
     MAX_SCRIPT_TOOL_TEXT_FIELD_CHARACTERS,
 )
-from .llm_api import LLMAPISelection, async_resolve_llm_api
+from .llm_api import IntegrationTool, LLMAPISelection, async_resolve_llm_api
 
 
 class SelectedScriptsAPI(llm.API):
@@ -124,7 +124,7 @@ def create_selected_scripts_api(
     )
 
 
-class SelectedScriptTool(llm.Tool):
+class SelectedScriptTool(IntegrationTool):
     """Run one predetermined Home Assistant script with validated fields."""
 
     def __init__(
@@ -149,7 +149,7 @@ class SelectedScriptTool(llm.Tool):
         self.service_name = service_name
         self.display_name = display_name
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,

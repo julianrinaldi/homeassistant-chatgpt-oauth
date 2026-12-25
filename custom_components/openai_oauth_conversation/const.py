@@ -7,7 +7,7 @@ from typing import Final
 
 DOMAIN: Final = "openai_oauth_conversation"
 INTEGRATION_NAME: Final = "ChatGPT OAuth"
-INTEGRATION_VERSION: Final = "1.11.0"
+INTEGRATION_VERSION: Final = "1.13.0"
 LOGGER = logging.getLogger(__package__)
 
 REPOSITORY_URL: Final = "https://github.com/julianrinaldi/homeassistant-chatgpt-oauth"
@@ -16,6 +16,18 @@ ISSUE_TRACKER_URL: Final = f"{REPOSITORY_URL}/issues"
 SUBENTRY_TYPE_ASSISTANT: Final = "assistant"
 HISTORY_LLM_API_ID: Final = f"{DOMAIN}_history"
 AI_MEDIA_LLM_API_ID: Final = f"{DOMAIN}_ai_media"
+
+CONF_CONNECTION_MODE: Final = "connection_mode"
+CONF_API_KEY: Final = "api_key"
+CONF_API_IMAGE_MODEL: Final = "api_image_model"
+CONNECTION_OAUTH: Final = "oauth"
+CONNECTION_API: Final = "api"
+CONNECTION_OAUTH_API_IMAGES: Final = "oauth_api_images"
+CONNECTION_MODES: Final = {
+    CONNECTION_OAUTH: "ChatGPT OAuth only",
+    CONNECTION_OAUTH_API_IMAGES: "ChatGPT OAuth with paid API image generation",
+    CONNECTION_API: "OpenAI API for all requests (paid)",
+}
 
 CONF_ACCESS_TOKEN: Final = "access_token"
 CONF_ACCOUNT_ID: Final = "account_id"
@@ -124,16 +136,20 @@ DEFAULT_AI_TASK_SYSTEM_PROMPT: Final = (
 CLIENT_ID: Final = "app_EMoamEEZ73f0CkXaXp7hrann"
 AUTHORIZE_URL: Final = "https://auth.openai.com/oauth/authorize"
 TOKEN_URL: Final = "https://auth.openai.com/oauth/token"
-CODEX_RESPONSES_URL: Final = "https://chatgpt.com/backend-api/codex/responses"
+OPENAI_API_URL: Final = "https://api.openai.com/v1"
+CODEX_BASE_URL: Final = "https://chatgpt.com/backend-api/codex"
+CODEX_RESPONSES_URL: Final = f"{CODEX_BASE_URL}/responses"
+CODEX_IMAGE_GENERATIONS_URL: Final = f"{CODEX_BASE_URL}/images/generations"
+CODEX_IMAGE_EDITS_URL: Final = f"{CODEX_BASE_URL}/images/edits"
 REDIRECT_URI: Final = "http://localhost:1455/auth/callback"
 SCOPE: Final = "openid profile email offline_access"
 
 # The hosted backend may gate newer models on this Codex-compatible identity.
 # Keep both headers aligned with a released Codex version; updating a
 # separately installed app/CLI cannot change requests made by this integration.
-# Released version: https://learn.chatgpt.com/docs/changelog (0.155.1).
+# Released version: https://learn.chatgpt.com/docs/changelog (0.180.0).
 ORIGINATOR: Final = "codex_cli_rs"
-CODEX_CLIENT_VERSION: Final = "0.155.1"
+CODEX_CLIENT_VERSION: Final = "0.180.0"
 CODEX_USER_AGENT: Final = (
     f"codex_cli_rs/{CODEX_CLIENT_VERSION} "
     f"(Home Assistant; ChatGPT OAuth/{INTEGRATION_VERSION})"

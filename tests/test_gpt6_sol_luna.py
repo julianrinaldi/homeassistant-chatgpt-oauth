@@ -79,8 +79,8 @@ def test_gpt6_request_uses_full_responses_and_current_client_identity(
     headers = build_request_headers(
         "synthetic-token", SimpleNamespace(data={}), responses_lite=lite
     )
-    assert headers["version"] == "0.155.1"
-    assert headers["User-Agent"].startswith("codex_cli_rs/0.155.1 ")
+    assert headers["version"] == "0.180.0"
+    assert headers["User-Agent"].startswith("codex_cli_rs/0.180.0 ")
     assert "X-OpenAI-Internal-Codex-Responses-Lite" not in headers
 
 

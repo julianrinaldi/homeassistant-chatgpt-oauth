@@ -151,9 +151,15 @@ async def test_english_profile_translations(hass) -> None:
 
 
 @pytest.mark.parametrize(
-    "image_model", ["gpt-image-2", "gpt-image-2.5", "gpt-image-2.5"]
+    ("model", "image_model"),
+    [
+        ("gpt-5.6-luna", "gpt-image-2"),
+        ("gpt-6.1-terra", "gpt-image-2.5"),
+        ("gpt-6.3-astra", "gpt-image-2.6-sunburst"),
+        ("gpt-6.2-sol", "gpt-image-2.6-flare"),
+    ],
 )
-async def test_full_user_flow(hass, image_model: str) -> None:
+async def test_full_user_flow(hass, model: str, image_model: str) -> None:
     """Setup links model-specific thinking selection to OAuth validation."""
     skills_path = Path(hass.config.path("openai_oauth_conversation", "skills"))
     await hass.async_add_executor_job(_write_test_skill, skills_path)
@@ -194,7 +200,7 @@ async def test_full_user_flow(hass, image_model: str) -> None:
             CONF_MEMORY_MODE: "summarized",
             CONF_MEMORY_MAX_TURNS: 8,
             CONF_MEMORY_MAX_CHARACTERS: 12000,
-            CONF_MODEL: "gpt-5.6-luna",
+            CONF_MODEL: model,
             CONF_PROMPT: "Be helpful.",
             CONF_WEB_SEARCH_MODE: "auto",
             CONF_WEB_SEARCH_CONTEXT_SIZE: "high",
@@ -265,7 +271,7 @@ async def test_full_user_flow(hass, image_model: str) -> None:
     assert result["data"][CONF_MEMORY_MODE] == "summarized"
     assert result["data"][CONF_MEMORY_MAX_TURNS] == 8
     assert result["data"][CONF_MEMORY_MAX_CHARACTERS] == 12000
-    assert result["data"][CONF_MODEL] == "gpt-5.6-luna"
+    assert result["data"][CONF_MODEL] == model
     assert result["data"][CONF_REASONING_EFFORT] == "max"
     assert result["data"][CONF_WEB_SEARCH_MODE] == "auto"
     assert result["data"][CONF_WEB_SEARCH_CONTEXT_SIZE] == "high"

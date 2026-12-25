@@ -35,6 +35,7 @@ from .const import (
     MAX_STATISTICS_DAYS,
     MAX_STATISTICS_POINTS,
 )
+from .llm_api import IntegrationTool
 
 _HISTORY_PROMPT = """These tools provide read-only access to Home Assistant's recorder.
 Use them only when the user asks about past states, trends, long-term statistics,
@@ -76,7 +77,7 @@ def create_history_api(hass: HomeAssistant) -> HomeHistoryAPI:
     )
 
 
-class GetEntityHistoryTool(llm.Tool):
+class GetEntityHistoryTool(IntegrationTool):
     """Return bounded state changes for exposed entities."""
 
     name = "GetEntityHistory"
@@ -108,7 +109,7 @@ class GetEntityHistoryTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -148,7 +149,7 @@ class GetEntityHistoryTool(llm.Tool):
         }
 
 
-class GetEntityStatisticsTool(llm.Tool):
+class GetEntityStatisticsTool(IntegrationTool):
     """Return bounded recorder statistics for exposed entity statistic IDs."""
 
     name = "GetEntityStatistics"
@@ -188,7 +189,7 @@ class GetEntityStatisticsTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -234,7 +235,7 @@ class GetEntityStatisticsTool(llm.Tool):
         }
 
 
-class GetEnergySummaryTool(llm.Tool):
+class GetEnergySummaryTool(IntegrationTool):
     """Return statistics for exposed entities configured in Energy Dashboard."""
 
     name = "GetEnergySummary"
@@ -263,7 +264,7 @@ class GetEnergySummaryTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,

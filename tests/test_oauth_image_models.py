@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from custom_components.openai_oauth_conversation import async_setup_entry
@@ -38,6 +37,8 @@ from custom_components.openai_oauth_conversation.image_models import (
     migrate_legacy_image_model,
     validate_image_model,
 )
+
+from . import MockConfigEntry
 
 LEGACY = ("gpt-image-2.5-flare", "gpt-image-2.5-sunburst")
 
@@ -161,7 +162,7 @@ async def test_reauth_corrects_legacy_image_choice(hass, previous):
 def test_correction_does_not_change_other_settings(value):
     assert migrate_legacy_image_model(value) == value
     assert DEFAULT_IMAGE_MODEL == "gpt-image-2"
-    assert set(IMAGE_MODELS) == {"gpt-image-2", "gpt-image-2.5"}
+    assert set(IMAGE_MODELS).isdisjoint(LEGACY)
 
 
 @pytest.mark.parametrize("previous", LEGACY)

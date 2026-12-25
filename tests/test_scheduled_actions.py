@@ -282,7 +282,9 @@ async def test_skill_scope_and_forced_confirmation_are_enforced(hass) -> None:
     manager.async_shutdown()
 
 
-async def test_scoped_api_hides_and_rejects_out_of_scope_management(hass) -> None:
+async def test_scoped_api_hides_and_rejects_out_of_scope_management(
+    hass, tool_data
+) -> None:
     """A local skill cannot inspect or manage records outside its current scope."""
     user = await _owner(hass)
     hass.states.async_set(
@@ -352,7 +354,9 @@ async def test_scoped_api_hides_and_rejects_out_of_scope_management(hass) -> Non
     listed = await instance.async_call_tool(
         llm.ToolInput(tool_name="ListScheduledActions", tool_args={})
     )
-    assert [item["action_id"] for item in listed["actions"]] == [in_scope.action_id]
+    assert [item["action_id"] for item in tool_data(listed)["actions"]] == [
+        in_scope.action_id
+    ]
     for hidden_action_id in (mixed_scope.action_id, reminder.action_id):
         with pytest.raises(HomeAssistantError, match="not found"):
             await instance.async_call_tool(
@@ -374,7 +378,7 @@ async def test_scoped_api_hides_and_rejects_out_of_scope_management(hass) -> Non
             tool_args={"action_id": in_scope.action_id},
         )
     )
-    assert cancelled["status"] == "cancelled"
+    assert tool_data(cancelled)["status"] == "cancelled"
     assert mixed_scope.status == STATUS_SCHEDULED
     assert reminder.status == STATUS_SCHEDULED
     assert sensitive.status == STATUS_AWAITING_CONFIRMATION
@@ -752,7 +756,7 @@ async def test_cancel_calendar_and_events_are_privacy_safe(hass, monkeypatch) ->
     manager.async_shutdown()
 
 
-async def test_llm_api_exposes_only_bounded_scheduling_tools(hass) -> None:
+async def test_llm_api_exposes_only_bounded_scheduling_tools(hass, tool_data) -> None:
     """The request API offers explicit scheduling, listing, cancel, and confirm."""
     user = await _owner(hass)
     manager = ScheduledActionManager(hass, "api")
@@ -806,12 +810,13 @@ async def test_llm_api_exposes_only_bounded_scheduling_tools(hass) -> None:
             },
         )
     )
-    assert reminder_result["scheduled"] is True
+    assert tool_data(reminder_result)["scheduled"] is True
     manager.async_shutdown()
 
 
 async def test_confirmation_tool_is_bound_to_the_trusted_raw_action_reference(
     hass,
+    tool_data,
 ) -> None:
     """Only the exact parsed action reference gets a confirmation tool."""
     user = await _owner(hass)
@@ -863,6 +868,6 @@ async def test_confirmation_tool_is_bound_to_the_trusted_raw_action_reference(
             tool_args={"action_id": record.action_id},
         )
     )
-    assert result["scheduled"] is True
+    assert tool_data(result)["scheduled"] is True
     assert record.status == STATUS_SCHEDULED
     manager.async_shutdown()

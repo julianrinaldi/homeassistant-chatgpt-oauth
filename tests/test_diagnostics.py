@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+import pytest
 
+from custom_components.openai_oauth_conversation import (
+    async_setup_entry,
+    async_unload_entry,
+)
+from custom_components.openai_oauth_conversation.auth import OAuthTokenManager
 from custom_components.openai_oauth_conversation.const import (
     CONF_ACCESS_TOKEN,
     CONF_ACCOUNT_ID,
+    CONF_API_IMAGE_MODEL,
+    CONF_API_KEY,
+    CONF_CONNECTION_MODE,
     CONF_ENABLE_AI_MEDIA_TOOLS,
     CONF_ENABLE_HASS_CONTROL,
     CONF_ENABLED_LOCAL_SKILLS,
     CONF_EXPIRES,
+    CONF_IMAGE_MODEL,
     CONF_MODEL,
     CONF_PROMPT,
     CONF_REASONING_EFFORT,
@@ -24,11 +34,15 @@ from custom_components.openai_oauth_conversation.const import (
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_USE_HASS_LOCATION,
     CONF_WEB_SEARCH_USE_HASS_PRECISE_LOCATION,
+    CONNECTION_API,
+    CONNECTION_OAUTH_API_IMAGES,
     DOMAIN,
 )
 from custom_components.openai_oauth_conversation.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+
+from . import MockConfigEntry
 
 
 def _write_private_skill(skills_path: Path) -> None:
@@ -66,6 +80,7 @@ async def test_diagnostics_exclude_sensitive_and_user_content(hass) -> None:
                 "missing-private-skill",
             ],
             CONF_MODEL: "gpt-5.6-terra",
+            CONF_IMAGE_MODEL: "gpt-image-2.6-sunburst",
             CONF_REASONING_EFFORT: "high",
             CONF_WEB_SEARCH_MODE: "required",
             CONF_WEB_SEARCH_CONTEXT_SIZE: "high",
@@ -86,6 +101,10 @@ async def test_diagnostics_exclude_sensitive_and_user_content(hass) -> None:
     assert "private skill name" not in serialized
     assert "private skill instructions" not in serialized
     assert diagnostics["config_entry"]["assistant_profile_count"] == 1
+    assert diagnostics["image_generation"]["transport"] == "codex_images"
+    assert (
+        diagnostics["image_generation"]["configured_model"] == "gpt-image-2.6-sunburst"
+    )
     profile = diagnostics["assistant_profiles"][0]
     assert profile["profile_type"] == "default"
     assert profile["home_assistant_control_enabled"] is False
@@ -150,3 +169,51 @@ async def test_diagnostics_exclude_sensitive_and_user_content(hass) -> None:
         "uses_precise_home_assistant_location": True,
         "location_detail": "coordinates_location_name_country_and_timezone",
     }
+
+
+@pytest.mark.parametrize(
+    ("mode", "text_transport"),
+    [(CONNECTION_API, "responses"), (CONNECTION_OAUTH_API_IMAGES, "responses_lite")],
+)
+async def test_api_startup_and_diagnostics(hass, mode, text_transport):
+    """Startup respects the connection, and diagnostics omit API credentials."""
+    key = "sk-synthetic-not-for-display"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=14,
+        data={
+            CONF_CONNECTION_MODE: mode,
+            CONF_API_KEY: key,
+            CONF_MODEL: "gpt-6.3-astra",
+            CONF_API_IMAGE_MODEL: "gpt-image-2.5-sunburst",
+        },
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch.object(
+            OAuthTokenManager, "async_get_access_token", return_value="token"
+        ) as oauth,
+        patch.object(hass.config_entries, "async_forward_entry_setups"),
+        patch.object(hass.config_entries, "async_unload_platforms", return_value=True),
+    ):
+        assert await async_setup_entry(hass, entry)
+        try:
+            if mode == CONNECTION_API:
+                oauth.assert_not_awaited()
+            else:
+                oauth.assert_awaited_once()
+            diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+            assert key not in json.dumps(diagnostics)
+            assert diagnostics["authentication"]["has_api_key"]
+            assert diagnostics["authentication"]["connection_mode"] == mode
+            image = diagnostics["image_generation"]
+            assert image["transport"] == "openai_images"
+            assert (
+                image["configured_model"]
+                == entry.runtime_data.image_model
+                == "gpt-image-2.5-sunburst"
+            )
+            profile = diagnostics["assistant_profiles"][0]
+            assert profile["model"]["default_text_transport"] == text_transport
+        finally:
+            assert await async_unload_entry(hass, entry)

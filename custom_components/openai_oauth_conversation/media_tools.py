@@ -20,6 +20,7 @@ from homeassistant.util.json import JsonObjectType
 import voluptuous as vol
 
 from .const import AI_MEDIA_LLM_API_ID, DOMAIN, MAX_IMAGE_ATTACHMENTS
+from .llm_api import IntegrationTool
 
 MAX_TASK_INSTRUCTIONS = 12_000
 MAX_TASK_NAME = 100
@@ -107,7 +108,7 @@ def create_ai_media_api(hass: HomeAssistant) -> AIMediaAPI:
     )
 
 
-class RunAITaskTool(llm.Tool):
+class RunAITaskTool(IntegrationTool):
     """Delegate a plain or multimodal generation task to an AI Task entity."""
 
     name = "RunAITask"
@@ -135,7 +136,7 @@ class RunAITaskTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -171,7 +172,7 @@ class RunAITaskTool(llm.Tool):
         }
 
 
-class AnalyzeCameraTool(llm.Tool):
+class AnalyzeCameraTool(IntegrationTool):
     """Analyze one current snapshot from an exposed camera."""
 
     name = "AnalyzeCamera"
@@ -198,7 +199,7 @@ class AnalyzeCameraTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -241,7 +242,7 @@ class AnalyzeCameraTool(llm.Tool):
         }
 
 
-class GenerateImageTool(llm.Tool):
+class GenerateImageTool(IntegrationTool):
     """Generate or edit an image through an AI Task entity."""
 
     name = "GenerateImage"
@@ -268,7 +269,7 @@ class GenerateImageTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,

@@ -1,7 +1,7 @@
 [project]
 name = "homeassistant-chatgpt-oauth"
-version = "1.11.0"
-description = "Unofficial ChatGPT OAuth integration for Home Assistant Assist, AI Tasks, image generation, and web search"
+version = "1.13.0"
+description = "Home Assistant Assist, AI Tasks, images, and search with ChatGPT OAuth or the OpenAI API"
 readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "MIT" }
@@ -14,7 +14,9 @@ classifiers = [
 ]
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-config --strict-markers"
+# Core's pytest harness must install its httpx alias before loading respx.
+addopts = "-ra --strict-config --strict-markers -p no:respx"
+asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]

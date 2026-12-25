@@ -24,7 +24,24 @@ class ModelProfile:
     supports_web_search: bool = True
 
 
+# Codex advertises Responses Lite and Low as the default for these models.
+# Only expose fixed reasoning levels that work without Codex's agent runtime.
+def _codex_profile(slug: str, display_name: str) -> ModelProfile:
+    return ModelProfile(
+        slug=slug,
+        display_name=display_name,
+        reasoning_efforts=("low", "medium", "high", "xhigh", "max"),
+        default_reasoning_effort="low",
+        responses_lite=True,
+    )
+
+
 MODEL_PROFILES: Final[dict[str, ModelProfile]] = {
+    "gpt-6.3-astra": _codex_profile("gpt-6.3-astra", "GPT-6.3 Astra"),
+    "gpt-6.2-sol": _codex_profile("gpt-6.2-sol", "GPT-6.2 Sol"),
+    "gpt-6.1-terra": _codex_profile("gpt-6.1-terra", "GPT-6.1 Terra"),
+    "gpt-6.2-astra": _codex_profile("gpt-6.2-astra", "GPT-6.2 Astra"),
+    "gpt-6.1-sol": _codex_profile("gpt-6.1-sol", "GPT-6.1 Sol"),
     "gpt-6-astra": ModelProfile(
         slug="gpt-6-astra",
         display_name="GPT-6 Astra",

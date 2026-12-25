@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "ChatGPT OAuth",
-        "description": "Choose the model and behavior for the default assistant that shares this ChatGPT account. Authentication is completed in the next steps.",
+        "description": "Choose how this account connects to OpenAI. The connection applies to all assistants and automations using this account.",
         "data": {
           "name": "Name",
           "model": "Model",
@@ -30,12 +30,13 @@
           "web_search_use_home_assistant_location": "Share approximate location",
           "web_search_use_home_assistant_precise_location": "Share precise home location",
           "prompt_template_entities": "Entities the system prompt may read",
-          "prompt": "System prompt"
+          "prompt": "System prompt",
+          "connection_mode": "Connection"
         },
         "data_description": {
           "name": "A friendly name for this conversation assistant.",
           "model": "The model used by this Assist conversation profile. The default profile's model is also used by AI Task actions and integration actions.",
-          "image_model": "Select GPT Image 2 or the unified GPT Image 2.5 OAuth image model. This is separate from the conversation/reasoning model and applies to this account's AI Task image generation and editing, including images requested through Assist. Flare and Sunburst are API-only variants, not OAuth choices. Availability depends on the hosted account; explicit requests are never silently retried with another model.",
+          "image_model": "This separate setting applies only in OAuth-only mode. GPT Image 2.6 on OAuth is experimental. With either paid API option, choose the API image model on the next screen.",
           "enable_home_assistant_control": "Allow this assistant to inspect and control entities exposed to Assist. Disable this for conversation-only use.",
           "enable_history_tools": "Allows this assistant to answer questions about past states, trends, statistics, and Energy Dashboard data. It can only read data for entities exposed to Assist and cannot change or delete anything.",
           "enable_ai_media_tools": "Lets this assistant use ChatGPT OAuth AI Task to analyze text or exposed camera and image snapshots, and to create or edit images. Cameras are accessed only when you ask. Disabled by default.",
@@ -57,7 +58,8 @@
           "web_search_use_home_assistant_location": "Shares Home Assistant's country and time zone with OpenAI web search. Exact coordinates and the configured home name are not sent unless precise location sharing is also enabled.",
           "web_search_use_home_assistant_precise_location": "Shares Home Assistant's exact latitude, longitude, configured home name, country, and time zone with OpenAI when web search is used. Home Assistant does not provide a separate street-address field, but coordinates can identify your home. Disabled by default.",
           "prompt_template_entities": "Allows restricted states(), is_state(), and state_attr() lookups for only these selected entities. The initiating user must also have permission to read them. Other Home Assistant entities remain unavailable to the template.",
-          "prompt": "Instructions used by this Assist conversation profile. Supports restricted Jinja variables including user_name, area_name, room_name, satellite_name, device_name, room_entities, local_time, and now(). User and room values remain empty unless their privacy settings are enabled."
+          "prompt": "Instructions used by this Assist conversation profile. Supports restricted Jinja variables including user_name, area_name, room_name, satellite_name, device_name, room_entities, local_time, and now(). User and room values remain empty unless their privacy settings are enabled.",
+          "connection_mode": "ChatGPT OAuth is the default. Both API options are billed separately by OpenAI. Choose API image generation to keep chat, web search and image analysis on OAuth. Choose API for all requests to use a key without ChatGPT sign-in."
         }
       },
       "reasoning": {
@@ -79,7 +81,7 @@
       },
       "reconfigure": {
         "title": "Default assistant settings",
-        "description": "Update the default assistant. OAuth credentials and additional assistant profiles are not changed.",
+        "description": "Update the connection and default assistant. The connection applies to all assistants and automations using this account.",
         "data": {
           "name": "Name",
           "model": "Model",
@@ -105,12 +107,13 @@
           "web_search_use_home_assistant_location": "Share approximate location",
           "web_search_use_home_assistant_precise_location": "Share precise home location",
           "prompt_template_entities": "Entities the system prompt may read",
-          "prompt": "System prompt"
+          "prompt": "System prompt",
+          "connection_mode": "Connection"
         },
         "data_description": {
           "name": "A friendly name for this conversation assistant.",
           "model": "The model used by this Assist conversation profile. The default profile's model is also used by AI Task actions and integration actions.",
-          "image_model": "Select GPT Image 2 or the unified GPT Image 2.5 OAuth image model. This is separate from the conversation/reasoning model and applies to this account's AI Task image generation and editing, including images requested through Assist. Flare and Sunburst are API-only variants, not OAuth choices. Availability depends on the hosted account; explicit requests are never silently retried with another model.",
+          "image_model": "This separate setting applies only in OAuth-only mode. GPT Image 2.6 on OAuth is experimental. With either paid API option, choose the API image model on the next screen.",
           "enable_home_assistant_control": "Allow this assistant to inspect and control entities exposed to Assist. Disable this for conversation-only use.",
           "enable_history_tools": "Allows this assistant to answer questions about past states, trends, statistics, and Energy Dashboard data. It can only read data for entities exposed to Assist and cannot change or delete anything.",
           "enable_ai_media_tools": "Lets this assistant use ChatGPT OAuth AI Task to analyze text or exposed camera and image snapshots, and to create or edit images. Cameras are accessed only when you ask. Disabled by default.",
@@ -132,7 +135,8 @@
           "web_search_use_home_assistant_location": "Shares Home Assistant's country and time zone with OpenAI web search. Exact coordinates and the configured home name are not sent unless precise location sharing is also enabled.",
           "web_search_use_home_assistant_precise_location": "Shares Home Assistant's exact latitude, longitude, configured home name, country, and time zone with OpenAI when web search is used. Home Assistant does not provide a separate street-address field, but coordinates can identify your home. Disabled by default.",
           "prompt_template_entities": "Allows restricted states(), is_state(), and state_attr() lookups for only these selected entities. The initiating user must also have permission to read them. Other Home Assistant entities remain unavailable to the template.",
-          "prompt": "Instructions used by this Assist conversation profile. Supports restricted Jinja variables including user_name, area_name, room_name, satellite_name, device_name, room_entities, local_time, and now(). User and room values remain empty unless their privacy settings are enabled."
+          "prompt": "Instructions used by this Assist conversation profile. Supports restricted Jinja variables including user_name, area_name, room_name, satellite_name, device_name, room_entities, local_time, and now(). User and room values remain empty unless their privacy settings are enabled.",
+          "connection_mode": "ChatGPT OAuth is the default. Both API options are billed separately by OpenAI. Choose API image generation to keep chat, web search and image analysis on OAuth. Choose API for all requests to use a key without ChatGPT sign-in."
         }
       },
       "reconfigure_reasoning": {
@@ -141,25 +145,39 @@
         "data": {
           "reasoning_effort": "Thinking level"
         }
+      },
+      "api_settings": {
+        "title": "OpenAI API settings",
+        "description": "OpenAI bills API usage separately from ChatGPT. Use a [project API key](https://platform.openai.com/api-keys) with permission to list models and access the features you selected. Setup checks the key without generating content.",
+        "data": {
+          "api_key": "OpenAI API key",
+          "api_image_model": "API image generation model"
+        },
+        "data_description": {
+          "api_key": "Home Assistant saves the key with the account. If this field is optional, leave it blank to keep your saved key. Select ChatGPT OAuth only to remove the saved key.",
+          "api_image_model": "Applies to AI Task image generation and editing, including requests from Assist. Flare prioritizes speed. Sunburst prioritizes detail."
+        }
       }
     },
     "error": {
-      "cannot_connect": "Unable to connect to the ChatGPT service. Check the Home Assistant network connection and try again.",
+      "cannot_connect": "Unable to connect to OpenAI. Check the Home Assistant network connection and try again.",
       "invalid_auth": "ChatGPT rejected the sign-in or credentials. Start the sign-in step again.",
       "invalid_response": "ChatGPT returned an unsupported response during setup.",
       "missing_code": "Paste the complete callback URL or an authorization code.",
-      "rate_limited": "The signed-in ChatGPT account is currently rate limited. Try again after its usage limit resets.",
+      "rate_limited": "OpenAI is limiting requests. Check the account quota and try again later.",
       "state_mismatch": "The callback belongs to a different setup attempt. Restart setup and use the newly generated sign-in link.",
       "unknown": "An unexpected error occurred while setting up ChatGPT OAuth.",
       "unsupported_model": "Select one of the models shown in the list.",
       "unsupported_model_or_web_search": "Select a supported model and valid web-search settings.",
       "unsupported_reasoning": "Select a thinking level available for the chosen model.",
-      "unsupported_profile_settings": "Select supported assistant, script, schedule, local-skill, prompt-template, history, memory, and web-search settings."
+      "unsupported_profile_settings": "Select supported assistant, script, schedule, local-skill, prompt-template, history, memory, and web-search settings.",
+      "invalid_api_key": "Check the API key and its permission to list models."
     },
     "abort": {
-      "already_configured": "This ChatGPT account is already configured.",
+      "already_configured": "This ChatGPT account or API key is already configured.",
       "reauth_successful": "ChatGPT OAuth authentication was renewed successfully.",
-      "reconfigure_successful": "ChatGPT OAuth settings were updated successfully."
+      "reconfigure_successful": "ChatGPT OAuth settings were updated successfully.",
+      "unique_id_mismatch": "Sign in to the same ChatGPT account used for this entry."
     }
   },
   "config_subentries": {
@@ -172,7 +190,7 @@
       "step": {
         "user": {
           "title": "Assistant profile",
-          "description": "Add another Assist conversation agent that shares the existing ChatGPT OAuth account but has independent model, prompt, tool, web-search, and memory settings.",
+          "description": "Add another Assist conversation agent that shares the existing account and its connection settings but has independent model, prompt, tool, web-search, and memory settings.",
           "data": {
             "name": "Name",
             "model": "Model",

@@ -152,6 +152,207 @@ class ChatGPTTurn:
     citations: list[WebCitation] = field(default_factory=list)
     searches: list[WebSearchAction] = field(default_factory=list)
 
+    @classmethod
+    def from_events(cls, events: list[dict[str, Any]]) -> ChatGPTTurn:
+        """Prefer the final response over item snapshots and streamed fragments."""
+        items: list[dict[str, Any]] = []
+        completed = False
+        annotations: list[dict[str, Any]] = []
+        excluded: set[int] = set()
+        for event in events:
+            event_type = event.get("type")
+            if event_type in {
+                "response.output_item.added",
+                "response.output_item.done",
+            }:
+                done = event_type == "response.output_item.done"
+                if done:
+                    items.extend(response_output_items(event))
+                item = event.get("item")
+                if not isinstance(item, dict) or item.get("type") != "message":
+                    continue
+                if item.get("phase") == "commentary" or (done and not _is_answer(item)):
+                    excluded.add(event.get("output_index", 0))
+            elif event_type == "response.output_text.annotation.added":
+                annotations.append(event)
+            elif event_type == "response.completed":
+                response = event.get("response")
+                if (
+                    isinstance(response, dict)
+                    and response.get("status", "completed") != "completed"
+                ):
+                    raise ResponseParseError("ChatGPT did not complete the response")
+                completed = True
+                # Some streams send only a completion marker after item.done.
+                if output := response_output_items(event):
+                    items = output
+                    excluded.update(
+                        i
+                        for i, item in enumerate(items)
+                        if item.get("type") == "message" and not _is_answer(item)
+                    )
+
+        calls: dict[str, llm.ToolInput] = {}
+        for item in items:
+            if (call := extract_function_call(item)) is not None:
+                if not completed:
+                    raise ResponseParseError(
+                        "ChatGPT stream ended before confirming the tool call"
+                    )
+                calls.setdefault(call.id, call)
+
+        # Legacy streams may only carry text and annotations on delta events.
+        # Never turn progress updates into an answer or a structured result.
+        text = text_from_output_items(items)
+        if not text:
+            text = _streamed_text(events, excluded)
+        citations = url_citations_from_output_items(items)
+        if not citations:
+            for annotation in annotations:
+                if annotation.get("output_index", 0) in excluded:
+                    continue
+                if citation := url_citation_from_annotation(
+                    annotation.get("annotation")
+                ):
+                    citations.append(citation)
+
+        return cls(
+            text=text,
+            function_calls=list(calls.values()),
+            raw_events=events,
+            citations=dedupe_citations(citations),
+            searches=web_search_actions_from_output_items(items),
+        )
+
+    def api_tool_history(self) -> list[dict[str, Any]]:
+        """Replay a stateless public API turn before appending any tool results.
+
+        Only include the calls actually accepted by the parser. Return an empty
+        list if the caller needs to reconstruct calls for a synthetic turn.
+        """
+        pending = {call.id: call for call in self.function_calls}
+        if not pending:
+            return []
+        history: list[dict[str, Any]] = []
+        for item in _api_output_items(self.raw_events):
+            if item.get("status", "completed") != "completed":
+                continue
+            kind = item.get("type")
+            item_id = item.get("id")
+            if kind == "function_call":
+                call_id = item.get("call_id")
+                if not isinstance(call_id, str) or call_id not in pending:
+                    continue
+                call = pending.pop(call_id)
+                history.append(
+                    {
+                        "type": "function_call",
+                        "call_id": call.id,
+                        "name": call.tool_name,
+                        "arguments": json.dumps(call.tool_args, separators=(",", ":")),
+                    }
+                )
+            elif kind == "message" and item.get("role") == "assistant":
+                # The simple message input accepts text and phase without an
+                # output item ID, annotations, or any other server metadata.
+                content = item.get("content")
+                if not isinstance(content, list):
+                    continue
+                text = "".join(
+                    part["text"]
+                    for part in content
+                    if isinstance(part, dict)
+                    and part.get("type") == "output_text"
+                    and isinstance(part.get("text"), str)
+                )
+                if not text:
+                    continue
+                message = {"type": "message", "role": "assistant", "content": text}
+                if item.get("phase") in ("commentary", "final_answer"):
+                    message["phase"] = item["phase"]
+                history.append(message)
+            elif isinstance(item_id, str) and item_id:
+                # Unlike function calls, these item types require their ID.
+                if kind == "reasoning":
+                    encrypted = item.get("encrypted_content")
+                    if isinstance(encrypted, str) and encrypted:
+                        history.append(
+                            {
+                                "type": "reasoning",
+                                "id": item_id,
+                                "encrypted_content": encrypted,
+                                "summary": [],
+                            }
+                        )
+                elif kind == "web_search_call" and isinstance(item.get("action"), dict):
+                    # The Responses API requires the original action when
+                    # replaying a hosted search alongside local tool calls.
+                    history.append(
+                        {
+                            "type": "web_search_call",
+                            "id": item_id,
+                            "status": "completed",
+                            "action": item["action"],
+                        }
+                    )
+        return [] if pending else history
+
+
+def _api_output_items(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the API's output order, including only completed stream snapshots."""
+    done: dict[int, dict[str, Any]] = {}
+    for event in events:
+        if event.get("type") == "response.output_item.done":
+            index = event.get("output_index", len(done))
+            item = event.get("item")
+            if isinstance(index, int) and index >= 0 and isinstance(item, dict):
+                done[index] = item
+        elif event.get("type") == "response.completed":
+            output = response_output_items(event)
+            if not output:
+                return [done[index] for index in sorted(done)]
+            # The API specifies item.done as the source of completed encrypted
+            # reasoning. A response.completed snapshot can omit the ciphertext.
+            for index, item in enumerate(output):
+                snapshot = done.get(index)
+                if (
+                    item.get("type") == "reasoning"
+                    and snapshot
+                    and snapshot.get("type") == "reasoning"
+                    and snapshot.get("id") == item.get("id")
+                    and snapshot.get("encrypted_content")
+                ):
+                    output[index] = snapshot
+            return output
+    return []
+
+
+def _streamed_text(events: list[dict[str, Any]], excluded: set[int]) -> str:
+    """Recover missing messages using the most complete text for each part."""
+    parts: dict[tuple[int, int], list[str]] = {}
+    for event in events:
+        event_type = event.get("type")
+        output = event.get("output_index", 0)
+        if output in excluded:
+            continue
+        key = (output, event.get("content_index", 0))
+        if event_type == "response.output_text.delta":
+            parts.setdefault(key, []).append(str(event.get("delta") or ""))
+        elif event_type == "response.output_text.done" and isinstance(
+            event.get("text"), str
+        ):
+            parts[key] = [event["text"]]
+    return "".join(chunk for chunks in parts.values() for chunk in chunks).strip()
+
+
+def _is_answer(item: dict[str, Any]) -> bool:
+    """Unphased messages from older models are still final answers."""
+    return (
+        item.get("type") == "message"
+        and item.get("phase") != "commentary"
+        and item.get("status", "completed") == "completed"
+    )
+
 
 def response_output_items(event: dict[str, Any]) -> list[dict[str, Any]]:
     """Return Responses output items present in one SSE event."""
@@ -176,7 +377,7 @@ def text_from_output_items(items: list[dict[str, Any]]) -> str:
     """Extract final text from completed Responses message items."""
     chunks: list[str] = []
     for item in items:
-        if item.get("type") != "message":
+        if not _is_answer(item):
             continue
         content = item.get("content")
         if not isinstance(content, list):
@@ -232,7 +433,7 @@ def url_citations_from_output_items(
     """Extract URL citations from completed Responses message items."""
     citations: list[WebCitation] = []
     for item in items:
-        if item.get("type") != "message":
+        if not _is_answer(item):
             continue
         content = item.get("content")
         if not isinstance(content, list):
@@ -410,15 +611,16 @@ def response_error_message(event: dict[str, Any]) -> str:
         if isinstance(error, dict) and isinstance(error.get("message"), str):
             return error["message"]
         incomplete = response.get("incomplete_details")
-        if isinstance(incomplete, dict) and incomplete.get("reason"):
-            return str(incomplete["reason"])
+        if isinstance(incomplete, dict) and isinstance(incomplete.get("reason"), str):
+            return incomplete["reason"]
 
     error = event.get("error")
     if isinstance(error, dict) and isinstance(error.get("message"), str):
         return error["message"]
     if isinstance(event.get("message"), str):
         return event["message"]
-    return json.dumps(event, default=str)[:500]
+    # Failure events may also contain private input, output and instructions.
+    return "The backend did not provide an error message"
 
 
 def parse_tool_arguments(arguments: Any) -> dict[str, Any]:
@@ -448,6 +650,8 @@ def extract_function_call(item: dict[str, Any]) -> llm.ToolInput | None:
     """Convert one Responses function-call item to Home Assistant input."""
     if item.get("type") != "function_call":
         return None
+    if item.get("status", "completed") != "completed":
+        raise ResponseParseError("ChatGPT returned an unfinished tool call")
     name = item.get("name")
     if not isinstance(name, str) or not name:
         return None
@@ -462,7 +666,7 @@ def extract_function_call(item: dict[str, Any]) -> llm.ToolInput | None:
 
 
 def image_items_from_event(event: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return completed image-generation items from one event."""
+    """Return image-generation items, including status updates, from one event."""
     return [
         item
         for item in response_output_items(event)
@@ -536,6 +740,8 @@ def _validate_image_data(image_data: bytes, mime_type: str) -> None:
 
 def decode_image_item(item: dict[str, Any]) -> ChatGPTImageResponse | None:
     """Decode one completed image-generation output item."""
+    if item.get("status", "completed") != "completed":
+        return None
     result = item.get("result")
     if not isinstance(result, str) or not result:
         return None

@@ -1,15 +1,18 @@
-"""Async client for the hosted ChatGPT/Codex OAuth Responses backend."""
+"""Async client for ChatGPT OAuth and the optional OpenAI Platform API."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from functools import cached_property
 import json
 import time
 from typing import Any
+from uuid import uuid4
 
 import aiohttp
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -17,11 +20,16 @@ from homeassistant.helpers.json import json_dumps
 import voluptuous as vol
 
 from .auth import ConfigEntryLike, OAuthTokenManager, extract_account_id
+from .codex_images import build_image_payload, parse_image_body, read_image_body
 from .const import (
     CODEX_CLIENT_VERSION,
+    CODEX_IMAGE_EDITS_URL,
+    CODEX_IMAGE_GENERATIONS_URL,
     CODEX_RESPONSES_URL,
     CODEX_USER_AGENT,
     CONF_ACCOUNT_ID,
+    CONF_API_IMAGE_MODEL,
+    CONF_CONNECTION_MODE,
     CONF_IMAGE_MODEL,
     CONF_MODEL,
     CONF_PROMPT,
@@ -32,6 +40,10 @@ from .const import (
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_USE_HASS_LOCATION,
     CONF_WEB_SEARCH_USE_HASS_PRECISE_LOCATION,
+    CONNECTION_API,
+    CONNECTION_MODES,
+    CONNECTION_OAUTH,
+    CONNECTION_OAUTH_API_IMAGES,
     DEFAULT_IMAGE_MODEL,
     DEFAULT_MAX_TOOL_CALLS,
     DEFAULT_MAX_TOOL_TIME,
@@ -62,9 +74,16 @@ from .exceptions import (
     RequestValidationError,
     ResponseParseError,
     exception_from_http_response,
+    read_error_detail,
     sanitize_backend_message,
 )
-from .image_models import migrate_legacy_image_model, validate_image_model
+from .image_models import (
+    CODEX_IMAGE_MODELS,
+    DEFAULT_API_IMAGE_MODEL,
+    migrate_legacy_image_model,
+    validate_api_image_model,
+    validate_image_model,
+)
 from .models import (
     get_model_profile,
     normalize_model,
@@ -72,6 +91,7 @@ from .models import (
     reasoning_effort_for_request,
     validate_reasoning_effort,
 )
+from .openai_api import api_key, async_api_response, async_validate_key
 from .openapi_compat import convert_tool_parameters
 from .responses import (
     ChatGPTDataResponse,
@@ -81,15 +101,9 @@ from .responses import (
     decode_image_item,
     dedupe_citations,
     dedupe_searches,
-    extract_function_call,
     image_items_from_event,
     render_text_with_web_citations,
     response_error_message,
-    response_output_items,
-    text_from_output_items,
-    url_citation_from_annotation,
-    url_citations_from_output_items,
-    web_search_actions_from_output_items,
 )
 from .schema import (
     fallback_json_instructions,
@@ -190,8 +204,9 @@ def build_turn_payload(
     text_format: dict[str, Any] | None = None,
     reasoning_effort: str | None = None,
     include: list[str] | None = None,
+    openai_api: bool = False,
 ) -> tuple[dict[str, Any], bool]:
-    """Build a normal Responses or GPT-5.6 Responses Lite request.
+    """Build a full Responses or Responses Lite request.
 
     Native hosted tools such as OpenAI web search require the full Responses
     transport. Function-only turns retain Responses Lite for compatible models.
@@ -209,16 +224,23 @@ def build_turn_payload(
     has_web_search = any(
         tool.get("type") in WEB_SEARCH_TOOL_TYPES for tool in active_tools
     )
-    use_responses_lite = profile.responses_lite and not has_web_search
+    use_responses_lite = (
+        profile.responses_lite and not has_web_search and not openai_api
+    )
+    if openai_api and any(tool.get("type") == "function" for tool in active_tools):
+        # Stateless Platform tool loops need the model's opaque reasoning items.
+        include = [*(include or []), "reasoning.encrypted_content"]
 
     if use_responses_lite:
-        lite_input: list[dict[str, Any]] = [
-            {
-                "type": "additional_tools",
-                "role": "developer",
-                "tools": active_tools,
-            }
-        ]
+        lite_input: list[dict[str, Any]] = []
+        if active_tools:
+            lite_input.append(
+                {
+                    "type": "additional_tools",
+                    "role": "developer",
+                    "tools": active_tools,
+                }
+            )
         if instructions:
             lite_input.append(
                 {
@@ -364,6 +386,30 @@ class ChatGPTOAuthClient:
             session=self.session,
         )
 
+    @cached_property
+    def connection_mode(self) -> str:
+        """An API key alone never opts an existing account into API billing."""
+        mode = self.entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
+        if not isinstance(mode, str) or mode not in CONNECTION_MODES:
+            raise RequestValidationError(
+                "Select a valid connection mode in Reconfigure."
+            )
+        return mode
+
+    @property
+    def uses_api_for_text(self) -> bool:
+        """Whether Assist, text, analysis and search use the Platform API."""
+        return self.connection_mode == CONNECTION_API
+
+    @property
+    def uses_api_for_images(self) -> bool:
+        """Whether image creation and edits use the Platform API."""
+        return self.connection_mode in (CONNECTION_API, CONNECTION_OAUTH_API_IMAGES)
+
+    async def async_validate_api_key(self) -> None:
+        """Check credentials without making a generation request."""
+        await async_validate_key(self.session, api_key(self.entry.data))
+
     @property
     def model(self) -> str:
         """Return the configured canonical model."""
@@ -377,6 +423,12 @@ class ChatGPTOAuthClient:
     def resolve_image_model(self, value: object | None = None) -> str:
         """Resolve a request-local override or the account's image model."""
         try:
+            if self.uses_api_for_images:
+                return validate_api_image_model(
+                    self.entry.data.get(CONF_API_IMAGE_MODEL, DEFAULT_API_IMAGE_MODEL)
+                    if value is None
+                    else value
+                )
             return validate_image_model(
                 migrate_legacy_image_model(
                     self.entry.data.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL)
@@ -506,28 +558,72 @@ class ChatGPTOAuthClient:
         responses_lite: bool,
         timeout_seconds: int,
         operation: str,
+        standalone_images: bool = False,
     ) -> AsyncIterator[aiohttp.ClientResponse]:
-        """POST a request, retrying one rejected access token after refresh."""
+        """Keep the connection stable throughout tool loops and OAuth retries."""
+        if (
+            self.entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
+            != self.connection_mode
+        ):
+            raise RequestValidationError(
+                "The connection changed. Retry after Home Assistant reloads this account."
+            )
+        use_api = (
+            self.uses_api_for_images if standalone_images else self.uses_api_for_text
+        )
+        key = api_key(self.entry.data) if use_api else None
         body = await self.hass.async_add_executor_job(
             serialize_request_payload,
             payload,
         )
+        if key is not None:
+            try:
+                async with async_api_response(
+                    self.session,
+                    key,
+                    body,
+                    image=standalone_images,
+                    edit="images" in payload,
+                    timeout_seconds=timeout_seconds,
+                ) as response:
+                    yield response
+            except AuthenticationError as err:
+                if (
+                    err.status_code == 401
+                    and self.uses_api_for_text
+                    and isinstance(self.entry, ConfigEntry)
+                ):
+                    self.entry.async_start_reauth(self.hass)
+                raise
+            return
+
         invalid_token: str | None = None
+        url = CODEX_RESPONSES_URL
+        image_turn_id = str(uuid4()) if standalone_images else None
+        if standalone_images:
+            url = (
+                CODEX_IMAGE_EDITS_URL
+                if "images" in payload
+                else CODEX_IMAGE_GENERATIONS_URL
+            )
 
         for attempt in range(2):
             token = await self.token_manager.async_get_access_token(
                 force_refresh=attempt > 0,
                 invalid_access_token=invalid_token,
             )
+            headers = build_request_headers(
+                token, self.entry, responses_lite=responses_lite
+            )
+            if image_turn_id is not None:
+                headers["Accept"] = "application/json"
+                headers["x-codex-image-turn-id"] = image_turn_id
             try:
                 response = await self.session.post(
-                    CODEX_RESPONSES_URL,
+                    url,
                     data=body,
-                    headers=build_request_headers(
-                        token,
-                        self.entry,
-                        responses_lite=responses_lite,
-                    ),
+                    headers=headers,
+                    allow_redirects=False,
                     timeout=aiohttp.ClientTimeout(total=timeout_seconds),
                 )
             except TimeoutError as err:
@@ -539,42 +635,56 @@ class ChatGPTOAuthClient:
                     f"Could not connect to ChatGPT for {operation}: {err}"
                 ) from err
 
-            if response.status == 401 and attempt == 0:
-                invalid_token = token
-                await response.read()
-                response.release()
-                continue
-
-            if response.status >= 400:
-                text = await response.text()
-                request_id = response.headers.get(
-                    "x-request-id"
-                ) or response.headers.get("request-id")
-                response.release()
-                error = exception_from_http_response(
-                    response.status,
-                    text,
-                    request_id=request_id,
-                    operation=operation,
-                )
-                if isinstance(error, AuthenticationError):
-                    await self.token_manager.async_start_reauth()
-                raise error
-
             try:
+                if response.status == 401 and attempt == 0:
+                    invalid_token = token
+                    continue
+
+                if not 200 <= response.status < 300:
+                    request_id = response.headers.get(
+                        "x-request-id"
+                    ) or response.headers.get("request-id")
+                    # Model or route access can be denied on a valid account.
+                    # Do not start an OAuth reauth flow or send a second image.
+                    if standalone_images and response.status in {403, 404}:
+                        raise RequestValidationError(
+                            f"ChatGPT denied access to {payload['model']} over OAuth "
+                            f"({response.status}). Choose another image model in Reconfigure.",
+                            status_code=response.status,
+                            request_id=request_id,
+                        )
+                    if 300 <= response.status < 400:
+                        raise BackendUnavailableError(
+                            f"ChatGPT unexpectedly redirected the {operation} request"
+                        )
+                    # Bound error responses. Never include an image request's
+                    # prompt or base64 input echoed in an upstream error.
+                    if standalone_images:
+                        text = f"ChatGPT rejected the {payload['model']} request"
+                        if response.status == 400:
+                            text += ". Check the prompt, reference images and model availability."
+                    else:
+                        text = await read_error_detail(response)
+                    error = exception_from_http_response(
+                        response.status,
+                        text,
+                        request_id=request_id,
+                        operation=operation,
+                    )
+                    if isinstance(error, AuthenticationError):
+                        await self.token_manager.async_start_reauth()
+                    raise error
+
                 yield response
             finally:
                 response.release()
             return
 
-        await self.token_manager.async_start_reauth()
-        raise AuthenticationError(
-            "ChatGPT rejected the refreshed OAuth access token; "
-            "reauthenticate the integration"
-        )
-
     async def async_test_connection(self) -> None:
-        """Validate credentials, model access, and streamed response handling."""
+        """Validate API credentials without billable inference, or test OAuth."""
+        if self.uses_api_for_text:
+            await self.async_validate_api_key()
+            return
         result = await self.async_create_response(
             model=self.model,
             reasoning_effort=self.reasoning_effort,
@@ -632,6 +742,7 @@ class ChatGPTOAuthClient:
             text_format=text_format,
             reasoning_effort=reasoning_effort,
             include=include or None,
+            openai_api=self.uses_api_for_text,
         )
 
         retried_without_parallel = False
@@ -781,11 +892,6 @@ class ChatGPTOAuthClient:
         *,
         responses_lite: bool,
     ) -> ChatGPTTurn:
-        chunks: list[str] = []
-        calls: list[llm.ToolInput] = []
-        call_ids: set[str] = set()
-        citations = []
-        searches = []
         events: list[dict[str, Any]] = []
 
         try:
@@ -795,44 +901,21 @@ class ChatGPTOAuthClient:
                 timeout_seconds=TEXT_REQUEST_TIMEOUT,
                 operation="response request",
             ) as response:
-                async for _event_name, data in iter_sse_json(response):
-                    events.append(data)
-                    event_type = data.get("type")
-                    if event_type == "response.output_text.delta":
-                        chunks.append(str(data.get("delta") or ""))
-                    elif event_type == "response.output_text.done" and not chunks:
-                        chunks.append(str(data.get("text") or ""))
-                    elif event_type == "response.output_text.annotation.added":
-                        citation = url_citation_from_annotation(data.get("annotation"))
-                        if citation is not None:
-                            citations.append(citation)
-
-                    if event_type in {
-                        "response.output_item.done",
-                        "response.completed",
-                    }:
-                        output_items = response_output_items(data)
-                        citations.extend(url_citations_from_output_items(output_items))
-                        searches.extend(
-                            web_search_actions_from_output_items(output_items)
-                        )
-                        for item in output_items:
-                            call = extract_function_call(item)
-                            if call is None or call.id in call_ids:
-                                continue
-                            calls.append(call)
-                            call_ids.add(call.id)
-                        if not chunks:
-                            completed_text = text_from_output_items(output_items)
-                            if completed_text:
-                                chunks.append(completed_text)
-
+                async for event_name, data in iter_sse_json(response):
+                    event_type = data.get("type") or event_name
+                    if not isinstance(event_type, str):
+                        continue
                     if event_type in {
                         "response.failed",
                         "response.incomplete",
+                        "response.cancelled",
                         "error",
                     }:
                         raise _event_exception(data, operation="response")
+                    data["type"] = event_type
+                    events.append(data)
+                    if event_type == "response.completed":
+                        break
         except TimeoutError as err:
             raise RequestTimeoutError(
                 "ChatGPT response stream timed out after "
@@ -843,13 +926,7 @@ class ChatGPTOAuthClient:
                 f"ChatGPT response stream ended unexpectedly: {err}"
             ) from err
 
-        return ChatGPTTurn(
-            text="".join(chunks).strip(),
-            function_calls=calls,
-            raw_events=events,
-            citations=dedupe_citations(citations),
-            searches=dedupe_searches(searches),
-        )
+        return ChatGPTTurn.from_events(events)
 
     async def async_create_response(
         self,
@@ -918,6 +995,8 @@ class ChatGPTOAuthClient:
             )
         model = self.resolve_model(model)
         reasoning_effort = self.resolve_reasoning_effort(model, reasoning_effort)
+        if self.uses_api_for_images or image_model in CODEX_IMAGE_MODELS:
+            return await self._async_create_standalone_image(image_model, content)
         request_effort = reasoning_effort_for_request(model, reasoning_effort)
         is_edit = any(part.get("type") == "input_image" for part in content)
         instructions = (
@@ -964,9 +1043,10 @@ class ChatGPTOAuthClient:
                 timeout_seconds=IMAGE_REQUEST_TIMEOUT,
                 operation="image generation",
             ) as response:
-                async for _event_name, data in iter_sse_json(response):
-                    event_type = data.get("type")
+                async for event_name, data in iter_sse_json(response):
+                    event_type = data.get("type") or event_name
                     if event_type in {
+                        "response.cancelled",
                         "response.failed",
                         "response.incomplete",
                         "error",
@@ -976,7 +1056,9 @@ class ChatGPTOAuthClient:
                         status = item.get("status")
                         if isinstance(status, str):
                             last_status = status
-                        image = decode_image_item(item)
+                        image = await self.hass.async_add_executor_job(
+                            decode_image_item, item
+                        )
                         if image is not None:
                             return image
         except TimeoutError as err:
@@ -996,6 +1078,31 @@ class ChatGPTOAuthClient:
         raise ResponseParseError(
             "ChatGPT response ended without an image generation result"
         )
+
+    async def _async_create_standalone_image(
+        self, image_model: str, content: list[dict[str, Any]]
+    ) -> ChatGPTImageResponse:
+        """Use the chosen provider's standalone Images endpoints."""
+        payload = build_image_payload(image_model, content)
+        operation = "image edit" if "images" in payload else "image generation"
+        try:
+            async with self._async_response(
+                payload,
+                responses_lite=False,
+                timeout_seconds=IMAGE_REQUEST_TIMEOUT,
+                operation=operation,
+                standalone_images=True,
+            ) as response:
+                body = await read_image_body(response)
+        except TimeoutError as err:
+            raise RequestTimeoutError(
+                f"ChatGPT {operation} timed out after {IMAGE_REQUEST_TIMEOUT} seconds"
+            ) from err
+        except aiohttp.ClientError as err:
+            raise BackendUnavailableError(
+                f"ChatGPT {operation} ended unexpectedly"
+            ) from err
+        return await self.hass.async_add_executor_job(parse_image_body, body)
 
     async def async_create_data_response(
         self,
@@ -1071,6 +1178,9 @@ class ChatGPTOAuthClient:
                     input_items,
                     turn.function_calls,
                     llm_api,
+                    api_history=turn.api_tool_history()
+                    if self.uses_api_for_text
+                    else None,
                 )
                 continue
 
@@ -1249,6 +1359,7 @@ class ChatGPTOAuthClient:
                 turn.function_calls,
                 llm_api,
                 tracker=tracker,
+                api_history=turn.api_tool_history() if self.uses_api_for_text else None,
             )
             if stop is not None:
                 return _tool_safety_response(
@@ -1278,19 +1389,23 @@ class ChatGPTOAuthClient:
         llm_api: llm.APIInstance,
         *,
         tracker: ToolSafetyTracker | None = None,
+        api_history: list[dict[str, Any]] | None = None,
     ) -> ToolSafetyStop | None:
         """Execute Home Assistant tools and append their results to input."""
+        if api_history:
+            input_items.extend(api_history)
         for call in calls:
             if tracker is not None and (stop := tracker.before_call(call)) is not None:
                 return stop
-            input_items.append(
-                {
-                    "type": "function_call",
-                    "name": call.tool_name,
-                    "arguments": json_dumps(call.tool_args),
-                    "call_id": call.id,
-                }
-            )
+            if not api_history:
+                input_items.append(
+                    {
+                        "type": "function_call",
+                        "name": call.tool_name,
+                        "arguments": json_dumps(call.tool_args),
+                        "call_id": call.id,
+                    }
+                )
             started = time.monotonic()
             failed = False
             try:
@@ -1299,6 +1414,12 @@ class ChatGPTOAuthClient:
                 else:
                     async with asyncio.timeout(tracker.remaining_time):
                         result = await llm_api.async_call_tool(call)
+                # Core 2026.10+ wraps tool data and reports failures separately.
+                if hasattr(llm, "ToolResult") and isinstance(result, llm.ToolResult):
+                    failed = result.error
+                    result = result.data
+                    if failed and not result.get("error"):
+                        result = {**result, "error": "ToolError"}
             except TimeoutError:
                 result = {
                     "error": "ToolTimeLimit",

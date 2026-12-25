@@ -1,5 +1,13 @@
 # Migrating ChatGPT OAuth
 
+## Upgrading to 1.13.0
+
+Existing accounts continue to use ChatGPT OAuth. The integration preserves account and entity IDs, assistant profiles, permissions and automations. No new credential is needed.
+
+To enable paid requests, choose **Reconfigure → Connection** on the account. Select API access for image generation and editing or for all requests. Enter the project key and select an API image model on the next settings screen. Review existing automations before enabling API billing. API model settings are separate from the OAuth image choice.
+
+To stop API use, choose **ChatGPT OAuth only** and finish sign-in if prompted. Saving removes the API key and API image selection from the entry. Revoke any unused key in the OpenAI dashboard. Switch back to OAuth before downgrading to a version that only supports OAuth.
+
 ## From 1.7.x to 1.8.0
 
 Version 1.8.0 adds opt-in persistent reminders and delayed device on/off actions, plus explicitly selected local TOML skill packs. Existing Home Assistant access and privacy choices are preserved; neither new capability is enabled automatically.

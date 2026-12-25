@@ -32,6 +32,7 @@ from custom_components.openai_oauth_conversation.responses import (
     WebCitation,
     WebSearchAction,
 )
+from custom_components.openai_oauth_conversation.tool_safety import ToolSafetyTracker
 from custom_components.openai_oauth_conversation.web_search import (
     WEB_SEARCH_REQUIRED,
     WebSearchOptions,
@@ -224,6 +225,7 @@ async def test_tool_response_stops_a_repeated_completed_action() -> None:
         id="call-2",
     )
     client = object.__new__(ChatGPTOAuthClient)
+    client.entry = SimpleNamespace(data={})
     client._async_create_turn = AsyncMock(
         side_effect=[
             ChatGPTTurn(text="", function_calls=[call], raw_events=[]),
@@ -255,6 +257,7 @@ async def test_tool_response_stops_a_repeated_completed_action() -> None:
 async def test_tool_response_stops_after_a_completed_answer() -> None:
     """A final answer prevents a redundant follow-up tool from running."""
     client = object.__new__(ChatGPTOAuthClient)
+    client.entry = SimpleNamespace(data={})
     client._async_create_turn = AsyncMock(
         side_effect=[
             ChatGPTTurn(
@@ -306,6 +309,7 @@ async def test_tool_response_enforces_aggregate_time_limit() -> None:
         return {"success": True}
 
     client = object.__new__(ChatGPTOAuthClient)
+    client.entry = SimpleNamespace(data={})
     client._async_create_turn = AsyncMock(
         return_value=ChatGPTTurn(
             text="",
@@ -333,3 +337,62 @@ async def test_tool_response_enforces_aggregate_time_limit() -> None:
     assert result.tool_error_type == "tool_time_limit"
     assert result.tool_call_count == 1
     assert "configured time limit" in result.text
+
+
+@pytest.mark.parametrize("failed", [True, False])
+async def test_home_assistant_tool_result(hass, monkeypatch, failed) -> None:
+    """The model and safety tracker both see the contents of Core's result."""
+    if not hasattr(llm, "ToolResult"):
+        monkeypatch.setattr(llm, "ToolResult", SimpleNamespace, raising=False)
+    data = (
+        {"message": "Camera unavailable"}
+        if failed
+        else {
+            "generated_image": {
+                "url": "/media/image.png",
+                "model": "gpt-image-2.6-flare",
+            }
+        }
+    )
+    api = SimpleNamespace(
+        async_call_tool=AsyncMock(return_value=llm.ToolResult(data=data, error=failed))
+    )
+    tracker = ToolSafetyTracker(max_calls=2, max_time=10)
+    client = ChatGPTOAuthClient(hass, SimpleNamespace(data={}))
+    items = []
+    await client._async_append_tool_results(
+        items,
+        [llm.ToolInput(tool_name="CreateImage", tool_args={}, id="one")],
+        api,
+        tracker=tracker,
+    )
+    result = json.loads(items[-1]["output"])
+    if failed:
+        assert result == {"message": "Camera unavailable", "error": "ToolError"}
+        assert not tracker.successful_call_count
+    else:
+        assert result == data
+        assert tracker.generated_images == [data["generated_image"]]
+        assert tracker.successful_call_count == 1
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra"],
+)
+def test_modern_model_with_vision_and_structured_data(model):
+    """Plain AI Tasks don't need an empty additional_tools declaration."""
+    content = [{"type": "input_image", "image_url": "data:image/png;base64,AAAA"}]
+    output = {"type": "json_schema", "name": "label", "schema": {"type": "object"}}
+    payload, lite = build_turn_payload(
+        model=model,
+        instructions="Classify this image",
+        input_items=[{"role": "user", "content": content}],
+        text_format=output,
+    )
+    assert lite
+    assert payload["model"] == model
+    assert [item["role"] for item in payload["input"]] == ["developer", "user"]
+    assert payload["input"][-1]["content"] == content
+    assert payload["text"]["format"] == output
+    assert payload["reasoning"] == {"effort": "low", "context": "all_turns"}

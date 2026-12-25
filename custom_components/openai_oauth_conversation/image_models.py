@@ -4,22 +4,49 @@ from __future__ import annotations
 
 from typing import Final
 
-IMAGE_MODELS: Final[dict[str, str]] = {
+# The Codex Images endpoints take an image model directly. These choices are
+# opt-in because ChatGPT account access may differ from the public Images API.
+CODEX_IMAGE_MODELS: Final = {
+    "gpt-image-2.6-flare": "GPT Image 2.6 Flare (experimental)",
+    "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst (experimental)",
+}
+RESPONSES_IMAGE_MODELS: Final = {
     "gpt-image-2": "GPT Image 2",
     "gpt-image-2.5": "GPT Image 2.5",
 }
+IMAGE_MODELS: Final = {**RESPONSES_IMAGE_MODELS, **CODEX_IMAGE_MODELS}
 SUPPORTED_IMAGE_MODELS: Final = tuple(IMAGE_MODELS)
 
 
+DEFAULT_API_IMAGE_MODEL: Final = "gpt-image-2.6-flare"
+API_IMAGE_MODELS: Final = {
+    "gpt-image-2.6-flare": "GPT Image 2.6 Flare",
+    "gpt-image-2.6-sunburst": "GPT Image 2.6 Sunburst",
+    "gpt-image-2.5-flare": "GPT Image 2.5 Flare",
+    "gpt-image-2.5-sunburst": "GPT Image 2.5 Sunburst",
+    "gpt-image-2": "GPT Image 2",
+}
+
+
+def validate_api_image_model(value: object) -> str:
+    """Accept only identifiers supported on the direct Images API."""
+    return _validate_model(value, API_IMAGE_MODELS)
+
+
 def validate_image_model(value: object) -> str:
+    """Validate a ChatGPT OAuth renderer, including legacy Responses tools."""
+    return _validate_model(value, IMAGE_MODELS)
+
+
+def _validate_model(value: object, choices: dict[str, str]) -> str:
     """Return an explicit image-tool model, never a text model or fallback."""
     if not isinstance(value, str):
         raise ValueError("Image generation model must be a string")
     model = value.strip().lower()
-    if model not in IMAGE_MODELS:
+    if model not in choices:
         raise ValueError(
             f"Unsupported image generation model {model!r}. Available models: "
-            f"{', '.join(SUPPORTED_IMAGE_MODELS)}"
+            f"{', '.join(choices)}"
         )
     return model
 

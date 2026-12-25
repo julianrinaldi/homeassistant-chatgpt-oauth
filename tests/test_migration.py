@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
 from custom_components.openai_oauth_conversation import async_migrate_entry
 from custom_components.openai_oauth_conversation.const import (
     CONF_ACCESS_TOKEN,
@@ -37,6 +35,8 @@ from custom_components.openai_oauth_conversation.const import (
     MIGRATED_MEMORY_MAX_CHARACTERS,
     MIGRATED_MEMORY_MODE,
 )
+
+from . import MockConfigEntry
 
 
 async def test_migration_preserves_entry_and_removes_obsolete_field(hass) -> None:

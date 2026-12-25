@@ -26,6 +26,8 @@ import voluptuous as vol
 
 from .client import ChatGPTOAuthClient
 from .const import (
+    CONF_API_IMAGE_MODEL,
+    CONF_CONNECTION_MODE,
     CONF_ENABLE_AI_MEDIA_TOOLS,
     CONF_ENABLE_HASS_CONTROL,
     CONF_ENABLE_HISTORY_TOOLS,
@@ -51,6 +53,9 @@ from .const import (
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_USE_HASS_LOCATION,
     CONF_WEB_SEARCH_USE_HASS_PRECISE_LOCATION,
+    CONNECTION_API,
+    CONNECTION_MODES,
+    CONNECTION_OAUTH,
     DEFAULT_ENABLE_AI_MEDIA_TOOLS,
     DEFAULT_ENABLE_HASS_CONTROL,
     DEFAULT_ENABLE_HISTORY_TOOLS,
@@ -101,8 +106,6 @@ from .exceptions import (
     AuthenticationError,
     BackendUnavailableError,
     ChatGPTOAuthError,
-    RateLimitError,
-    RequestTimeoutError,
     RequestValidationError,
     StructuredOutputError,
 )
@@ -120,6 +123,7 @@ from .models import (
     normalize_model,
     normalize_reasoning_effort,
 )
+from .openai_api import api_key
 from .profiles import (
     assistant_profiles_fingerprint,
     normalize_entity_ids,
@@ -298,18 +302,6 @@ def _raise_home_assistant_error(error: ChatGPTOAuthError) -> NoReturn:
     """Translate stable client exceptions to useful Home Assistant errors."""
     if isinstance(error, (RequestValidationError, StructuredOutputError)):
         raise ServiceValidationError(str(error)) from error
-    if isinstance(error, AuthenticationError):
-        raise HomeAssistantError(
-            f"{error}. Reauthenticate the ChatGPT OAuth integration."
-        ) from error
-    if isinstance(error, RateLimitError):
-        raise HomeAssistantError(
-            f"{error}. Check the usage limits of the signed-in ChatGPT account."
-        ) from error
-    if isinstance(error, RequestTimeoutError):
-        raise HomeAssistantError(str(error)) from error
-    if isinstance(error, BackendUnavailableError):
-        raise HomeAssistantError(str(error)) from error
     raise HomeAssistantError(str(error)) from error
 
 
@@ -747,8 +739,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry, data={**entry.data, CONF_IMAGE_MODEL: image_model}
         )
     client = ChatGPTOAuthClient(hass, entry)
+    mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
+    if mode not in CONNECTION_MODES:
+        raise ConfigEntryNotReady("Select a valid connection mode in Reconfigure.")
     try:
-        await client.token_manager.async_get_access_token()
+        if mode == CONNECTION_API:
+            # Setup validated Models access. Avoid an API request on every restart.
+            api_key(entry.data)
+        else:
+            await client.token_manager.async_get_access_token()
     except AuthenticationError as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     except BackendUnavailableError as err:
@@ -810,11 +809,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     set_scheduled_action_manager(hass, entry.entry_id, manager)
     profile = get_model_profile(client.model)
     web_search = client.web_search_options
-    text_transport = (
-        "Responses for web-search requests; Responses Lite otherwise"
-        if profile.responses_lite and web_search.enabled
-        else ("Responses Lite" if profile.responses_lite else "Responses")
-    )
+    if mode == CONNECTION_API:
+        text_transport = "OpenAI Responses API"
+    elif profile.responses_lite and web_search.enabled:
+        text_transport = "Responses for web-search requests, Responses Lite otherwise"
+    else:
+        text_transport = "Responses Lite" if profile.responses_lite else "Responses"
     LOGGER.info(
         "Loaded %s v%s with %s, thinking level %s, %s, and web search %s",
         INTEGRATION_NAME,
@@ -832,20 +832,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.runtime_data = None
         raise
 
-    profile_fingerprint = assistant_profiles_fingerprint(entry)
+    def _settings_fingerprint(config: ConfigEntry) -> tuple[Any, ...]:
+        # The client reads credentials from the entry on each request.
+        return (
+            assistant_profiles_fingerprint(config),
+            config.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH),
+            config.data.get(CONF_IMAGE_MODEL),
+            config.data.get(CONF_API_IMAGE_MODEL),
+        )
+
+    profile_fingerprint = _settings_fingerprint(entry)
 
     async def _async_profile_settings_updated(
         updated_hass: HomeAssistant,
         updated_entry: ConfigEntry,
     ) -> None:
-        """Reload only when an assistant profile changes.
+        """Refresh agents for profile, connection mode or renderer changes.
 
         OAuth refreshes update credentials in the same config entry. Those updates must
         not tear down active conversation agents, so the listener compares only resolved
         profile settings and config subentries.
         """
         nonlocal profile_fingerprint
-        new_fingerprint = assistant_profiles_fingerprint(updated_entry)
+        new_fingerprint = _settings_fingerprint(updated_entry)
         if new_fingerprint == profile_fingerprint:
             return
         profile_fingerprint = new_fingerprint

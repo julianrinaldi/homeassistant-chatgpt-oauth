@@ -3,36 +3,46 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-import importlib
+from functools import partial
 import json
+import sys
 from typing import Any
 
 from homeassistant.helpers import llm
 
 from .exceptions import RequestValidationError
 
+try:
+    import probatio
+except ImportError:  # Core before 2026.9
+    probatio = None
 
-def _resolve_converter() -> Callable[..., dict[str, Any]]:
-    """Return the OpenAPI converter exported by the running Core."""
+
+def _resolve_converter() -> tuple[Callable[..., dict[str, Any]], Any]:
+    """Pair Core's OpenAPI converter with its own unsupported sentinel."""
     converter = getattr(llm, "to_openapi", None) or getattr(llm, "convert", None)
-    if not callable(converter):
-        raise RequestValidationError(
-            "Home Assistant does not expose a compatible OpenAPI schema converter"
+    if callable(converter):
+        return converter, getattr(llm, "UNSUPPORTED", None)
+
+    # Core 2026.10+ uses probatio directly and no longer re-exports either
+    # symbol from helpers.llm. Match Core's OpenAI integration's schema version.
+    if probatio is not None:
+        return (
+            partial(probatio.to_openapi, openapi_version="3.1.0"),
+            probatio.UNSUPPORTED,
         )
-    return converter
+    raise RequestValidationError(
+        "Home Assistant does not expose a compatible OpenAPI schema converter"
+    )
 
 
 def _known_unsupported_sentinels(
     active_unsupported: Any,
 ) -> tuple[Any, ...]:
-    """Return every importable converter's unsupported sentinel."""
+    """Use already loaded serializers without importing packages on the event loop."""
     sentinels = [active_unsupported]
     for module_name in ("voluptuous_openapi", "probatio"):
-        try:
-            module = importlib.import_module(module_name)
-        except ImportError:
-            continue
-        sentinel = getattr(module, "UNSUPPORTED", None)
+        sentinel = getattr(sys.modules.get(module_name), "UNSUPPORTED", None)
         if sentinel is not None and all(sentinel is not known for known in sentinels):
             sentinels.append(sentinel)
     return tuple(sentinels)
@@ -40,12 +50,12 @@ def _known_unsupported_sentinels(
 
 def _normalize_custom_serializer(
     custom_serializer: Callable[[Any], Any] | None,
+    active_unsupported: Any,
 ) -> Callable[[Any], Any] | None:
     """Translate foreign unsupported sentinels to Core's sentinel."""
     if custom_serializer is None:
         return None
 
-    active_unsupported = getattr(llm, "UNSUPPORTED", None)
     if active_unsupported is None:
         return custom_serializer
     unsupported_sentinels = _known_unsupported_sentinels(active_unsupported)
@@ -64,14 +74,11 @@ def convert_schema(
     *,
     custom_serializer: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
-    """Convert a tool or output schema using Core's matching converter.
-
-    Do not import a particular converter here: the running Core owns both
-    the converter and the unsupported sentinel returned by its serializers.
-    """
-    converted = _resolve_converter()(
+    """Convert a tool or output schema using Core's matching converter."""
+    converter, unsupported = _resolve_converter()
+    converted = converter(
         schema,
-        custom_serializer=_normalize_custom_serializer(custom_serializer),
+        custom_serializer=_normalize_custom_serializer(custom_serializer, unsupported),
     )
     if not isinstance(converted, dict):
         raise TypeError("the Home Assistant converter did not return an object schema")

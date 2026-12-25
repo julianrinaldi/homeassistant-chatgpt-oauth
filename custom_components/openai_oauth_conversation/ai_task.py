@@ -67,6 +67,7 @@ class ChatGPTOAuthTaskEntity(ai_task.AITaskEntity):
         profile = get_model_profile(client.model)
         return {
             "integration_version": INTEGRATION_VERSION,
+            "connection_mode": client.connection_mode,
             "configured_model": profile.slug,
             "configured_image_model": client.image_model,
             "configured_thinking_level": client.reasoning_effort,
@@ -74,7 +75,11 @@ class ChatGPTOAuthTaskEntity(ai_task.AITaskEntity):
                 profile.slug,
                 client.reasoning_effort,
             ),
-            "transport": ("responses_lite" if profile.responses_lite else "responses"),
+            "transport": (
+                "responses_lite"
+                if profile.responses_lite and not client.uses_api_for_text
+                else "responses"
+            ),
             "maximum_image_attachments": MAX_IMAGE_ATTACHMENTS,
             "web_search_mode": client.web_search_options.mode,
             "web_search_context_size": client.web_search_options.context_size,

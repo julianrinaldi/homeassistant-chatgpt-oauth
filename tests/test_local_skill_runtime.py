@@ -13,7 +13,6 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.openai_oauth_conversation.const import DOMAIN
 from custom_components.openai_oauth_conversation.local_skill_runtime import (
@@ -22,6 +21,8 @@ from custom_components.openai_oauth_conversation.local_skill_runtime import (
 from custom_components.openai_oauth_conversation.local_skills import (
     ResolvedLocalSkillPolicy,
 )
+
+from . import MockConfigEntry
 
 
 def _context(

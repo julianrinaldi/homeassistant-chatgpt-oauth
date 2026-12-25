@@ -35,6 +35,7 @@ from homeassistant.util.ulid import ulid_now
 import voluptuous as vol
 
 from .const import DOMAIN, EVENT_SCHEDULED_ACTION_FINISHED
+from .llm_api import IntegrationTool
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1277,7 +1278,7 @@ def create_scheduled_actions_api(
     )
 
 
-class ScheduleDeviceActionTool(llm.Tool):
+class ScheduleDeviceActionTool(IntegrationTool):
     """Schedule an explicit desired on/off state for resolved entities."""
 
     def __init__(
@@ -1310,7 +1311,7 @@ class ScheduleDeviceActionTool(llm.Tool):
         )
         self.parameters = _schedule_schema(_TARGET_FIELDS)
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -1339,7 +1340,7 @@ class ScheduleDeviceActionTool(llm.Tool):
         return result
 
 
-class ScheduleReminderTool(llm.Tool):
+class ScheduleReminderTool(IntegrationTool):
     """Schedule a persistent Home Assistant reminder."""
 
     name = "ScheduleReminder"
@@ -1364,7 +1365,7 @@ class ScheduleReminderTool(llm.Tool):
         self.profile_id = profile_id
         self.conversation_id = conversation_id
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -1385,7 +1386,7 @@ class ScheduleReminderTool(llm.Tool):
         return result
 
 
-class ListScheduledActionsTool(llm.Tool):
+class ListScheduledActionsTool(IntegrationTool):
     """List the caller's active scheduled actions."""
 
     name = "ListScheduledActions"
@@ -1402,7 +1403,7 @@ class ListScheduledActionsTool(llm.Tool):
         self.profile_id = profile_id
         self.allowed_entity_ids = allowed_entity_ids
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -1418,7 +1419,7 @@ class ListScheduledActionsTool(llm.Tool):
         }
 
 
-class CancelScheduledActionTool(llm.Tool):
+class CancelScheduledActionTool(IntegrationTool):
     """Cancel one owned scheduled action."""
 
     name = "CancelScheduledAction"
@@ -1438,7 +1439,7 @@ class CancelScheduledActionTool(llm.Tool):
         self.profile_id = profile_id
         self.allowed_entity_ids = allowed_entity_ids
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -1455,7 +1456,7 @@ class CancelScheduledActionTool(llm.Tool):
         return {"success": True, **record.public_dict()}
 
 
-class ConfirmScheduledActionTool(llm.Tool):
+class ConfirmScheduledActionTool(IntegrationTool):
     """Confirm one sensitive action after a separate explicit user turn."""
 
     name = "ConfirmScheduledAction"
@@ -1479,7 +1480,7 @@ class ConfirmScheduledActionTool(llm.Tool):
         self.trusted_action_id = trusted_action_id
         self.allowed_entity_ids = allowed_entity_ids
 
-    async def async_call(
+    async def _async_call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,

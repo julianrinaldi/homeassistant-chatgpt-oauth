@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from homeassistant.components import conversation
 from homeassistant.core import Context
-from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
+from custom_components.openai_oauth_conversation import async_setup
 from custom_components.openai_oauth_conversation.client import ChatGPTOAuthClient
 from custom_components.openai_oauth_conversation.const import (
     AI_MEDIA_LLM_API_ID,
     CONF_ENABLE_HASS_CONTROL,
+    CONF_ENABLE_HISTORY_TOOLS,
     CONF_ENABLE_SCHEDULED_ACTIONS,
     CONF_ENABLED_LOCAL_SKILLS,
+    CONF_MODEL,
     CONF_SELECTED_SCRIPT_ENTITIES,
     CONF_WEB_SEARCH_MODE,
     DOMAIN,
@@ -40,6 +43,8 @@ from custom_components.openai_oauth_conversation.web_search import (
     WEB_SEARCH_AUTO,
     WEB_SEARCH_DISABLED,
 )
+
+from . import MockConfigEntry, MockUser
 
 
 def test_chat_log_history_is_preserved() -> None:
@@ -390,3 +395,70 @@ def test_conversation_finished_event_is_metadata_only() -> None:
     serialized = str(event_data)
     assert "Sensitive prompt" not in serialized
     assert "Sensitive assistant answer" not in serialized
+
+
+async def test_assist_rebuilds_tools_for_each_message(hass, monkeypatch):
+    """Exercise real ChatLog, scheduled/history schemas, OAuth and streamed replies."""
+    user = MockUser(is_owner=True).add_to_hass(hass)
+    await async_setup(hass, {})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=14,
+        data={
+            CONF_MODEL: "gpt-6.3-astra",
+            CONF_ENABLE_HASS_CONTROL: False,
+            CONF_ENABLE_HISTORY_TOOLS: True,
+            CONF_ENABLE_SCHEDULED_ACTIONS: True,
+        },
+    )
+    entry.add_to_hass(hass)
+    monkeypatch.setattr(
+        "custom_components.openai_oauth_conversation.conversation.get_scheduled_action_manager",
+        lambda *_args: object(),
+    )
+
+    async def events():
+        yield b'data: {"type":"response.output_text.delta","delta":"Hello!"}\n\n'
+        yield b'data: {"type":"response.completed"}\n\n'
+
+    response = SimpleNamespace(
+        status=200, content=SimpleNamespace(iter_any=events), release=Mock()
+    )
+    session = SimpleNamespace(post=AsyncMock(return_value=response))
+    client = ChatGPTOAuthClient(hass, entry, session=session)
+    client.token_manager.async_get_access_token = AsyncMock(return_value="test")
+    entry.runtime_data = client
+    entity = ChatGPTOAuthConversationEntity(entry)
+    entity.hass = hass
+    entity.entity_id = "conversation.chatgpt_oauth"
+    chat_log = conversation.ChatLog(
+        hass, "same-conversation", content=[conversation.SystemContent("")]
+    )
+    for text, can_confirm in (
+        ("Hello!", False),
+        ("Confirm scheduled action 01ARZ3NDEKTS", True),
+        ("Hello again", False),
+    ):
+        user_input = conversation.ConversationInput(
+            text=text,
+            context=Context(user_id=user.id),
+            conversation_id=chat_log.conversation_id,
+            device_id=None,
+            satellite_id=None,
+            language="en",
+            agent_id=entity.entity_id,
+        )
+        chat_log.async_add_user_content(conversation.UserContent(text))
+        result = await entity._async_handle_message(user_input, chat_log)
+        assert result.response.speech["plain"]["speech"] == "Hello!"
+        call = session.post.await_args
+        assert call.args[0] == "https://chatgpt.com/backend-api/codex/responses"
+        assert (
+            call.kwargs["headers"]["X-OpenAI-Internal-Codex-Responses-Lite"] == "true"
+        )
+        payload = json.loads(call.kwargs["data"])
+        assert payload["model"] == "gpt-6.3-astra"
+        assert payload["reasoning"]["effort"] == "low"
+        tools = {tool["name"] for tool in payload["input"][0]["tools"]}
+        assert "GetEntityHistory" in tools
+        assert ("ConfirmScheduledAction" in tools) == can_confirm

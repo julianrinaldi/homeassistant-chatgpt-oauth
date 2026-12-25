@@ -70,7 +70,7 @@ def test_runtime_imports_in_fresh_process() -> None:
 
 def test_modern_core_does_not_need_legacy_package() -> None:
     """The modern CI environment deliberately removes the legacy dependency."""
-    if not hasattr(llm, "to_openapi"):
+    if hasattr(llm, "convert"):
         pytest.skip("Older Core itself requires voluptuous-openapi")
     assert importlib.util.find_spec("voluptuous_openapi") is None
 
