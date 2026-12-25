@@ -673,7 +673,9 @@ Attach between one and ten images to edit an image or guide a new composition:
   response_variable: restyled_room
 ```
 
-Image generation accepts PNG, JPEG, WebP, and GIF attachments, with a maximum of 10 images and a combined unencoded size limit of 50 MB. File signatures must match the supplied MIME types.
+Image generation accepts PNG, JPEG, WebP, and GIF attachments, with a maximum of 10 images and a combined unencoded size limit of 50 MB.
+
+For both data and image generation, the integration detects the image format from the file signature when Home Assistant supplies `image/*`, `image`, or `application/octet-stream`. A specific image type such as `image/jpeg` must match the file signature.
 
 Web search is intentionally not added to `ai_task.generate_image`; image prompts and reference images continue to use only the image-generation path.
 
@@ -867,7 +869,7 @@ The integration automatically retries without individually rejected optional con
 Confirm that:
 
 - No more than 10 images are attached.
-- Every image is PNG, JPEG, WebP, or GIF and its file signature matches its MIME type.
+- Every image is PNG, JPEG, WebP, or GIF and matches any specific image type supplied by the automation.
 - No individual file exceeds 50 MB.
 - Combined unencoded attachments do not exceed 50 MB.
 
@@ -877,6 +879,7 @@ Download diagnostics from the integration entry and attach them to a GitHub issu
 
 ## Upgrading
 
+- To update from 1.13.0 to 1.13.1, update **ChatGPT OAuth** in HACS and restart Home Assistant Core. Existing connections, models and entity IDs are preserved.
 - Upgrading to 1.13.0 keeps existing accounts on OAuth and preserves entity IDs. API billing requires an explicit connection change and a key.
 
 - Upgrading from 1.7.1 to 1.8.0 preserves existing profiles and adds persistent scheduled actions as disabled and local skill selections as empty. No new tool, device, file, web-search, or prompt access is granted until explicitly configured.

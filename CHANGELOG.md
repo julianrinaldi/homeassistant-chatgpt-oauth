@@ -2,6 +2,12 @@
 
 All notable user-facing changes are documented in this file.
 
+## [1.13.1] - 2026-12-25
+
+### Fixed
+
+- AI Task data and image generation now recognize supported images when Home Assistant supplies a generic media type such as `image/*`, `image`, or `application/octet-stream`. The integration checks the file signature and still rejects unsupported images and mismatched image subtypes.
+
 ## [1.13.0] - 2026-12-25
 
 ### Added
@@ -513,3 +519,4 @@ Restart Home Assistant Core and select a new model under **Reconfigure**. Existi
 [1.10.1]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.10.0...v1.10.1
 [1.10.2]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.10.1...v1.10.2
 [1.11.0]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.10.2...v1.11.0
+[1.13.1]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.13.0...v1.13.1

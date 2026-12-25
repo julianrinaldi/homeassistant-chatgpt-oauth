@@ -104,3 +104,25 @@ def test_data_generation_rejects_fake_pdf(tmp_path) -> None:
 
     with pytest.raises(RequestValidationError, match="valid image and PDF"):
         read_data_attachments([_attachment(path, "application/pdf")])
+
+
+@pytest.mark.parametrize("reader", [read_data_attachments, read_image_attachments])
+@pytest.mark.parametrize("hint", ["image/*", "image", "application/octet-stream"])
+def test_image_attachment_with_generic_hint(tmp_path, reader, hint) -> None:
+    """Media selectors can pass a generic hint instead of the image subtype."""
+    path = tmp_path / "attachment"
+    path.write_bytes(b"\x89PNG\r\n\x1a\nsource")
+    (part,) = reader([_attachment(path, hint)])
+    assert part["image_url"].startswith("data:image/png;base64,")
+
+
+@pytest.mark.parametrize("reader", [read_data_attachments, read_image_attachments])
+def test_generic_hint_cannot_override_image_validation(tmp_path, reader) -> None:
+    """A broad hint must still resolve to a supported file signature."""
+    path = tmp_path / "attachment.png"
+    path.write_bytes(b"not an image")
+    with pytest.raises(RequestValidationError):
+        reader([_attachment(path, "image/*")])
+    path.write_bytes(b"\x89PNG\r\n\x1a\nsource")
+    with pytest.raises(RequestValidationError, match="not image/jpeg"):
+        reader([_attachment(path, "image/jpeg")])

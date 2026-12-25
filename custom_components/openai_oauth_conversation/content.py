@@ -142,6 +142,13 @@ def _attachment_mime_type(attachment: Any, path: Path) -> str | None:
     )
 
 
+def _image_attachment_hint(mime_type: str | None) -> str | None:
+    """Use the file signature for generic media selector hints."""
+    if mime_type in {"image", "image/*", "application/octet-stream"}:
+        return None
+    return mime_type
+
+
 def _read_file_bytes(path: Path, *, label: str) -> bytes:
     if not path.is_file():
         raise RequestValidationError(
@@ -182,7 +189,9 @@ def read_data_attachments(attachments: list[Any]) -> list[dict[str, Any]]:
             declared_image = (
                 mime_type if mime_type and mime_type.startswith("image/") else None
             )
-            content.append(image_bytes_part(data, declared_image))
+            content.append(
+                image_bytes_part(data, _image_attachment_hint(declared_image))
+            )
         elif _is_pdf(data):
             if mime_type not in {None, "application/pdf", "application/octet-stream"}:
                 raise RequestValidationError(
@@ -209,7 +218,7 @@ def read_image_attachments(attachments: list[Any]) -> list[dict[str, Any]]:
     total_bytes = 0
     for attachment in attachments:
         path = _attachment_path(attachment)
-        mime_type = _attachment_mime_type(attachment, path)
+        mime_type = _image_attachment_hint(_attachment_mime_type(attachment, path))
         if mime_type and not mime_type.startswith("image/"):
             raise RequestValidationError(
                 "Image generation accepts only image attachments; "

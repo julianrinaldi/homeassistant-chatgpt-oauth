@@ -1,6 +1,6 @@
 [project]
 name = "homeassistant-chatgpt-oauth"
-version = "1.13.0"
+version = "1.13.1"
 description = "Home Assistant Assist, AI Tasks, images, and search with ChatGPT OAuth or the OpenAI API"
 readme = "README.md"
 requires-python = ">=3.14"
