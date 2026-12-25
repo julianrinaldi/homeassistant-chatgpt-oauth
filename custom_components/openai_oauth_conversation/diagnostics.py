@@ -21,7 +21,6 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONNECTION_API,
     CONNECTION_OAUTH,
-    CONNECTION_OAUTH_API_IMAGES,
     DEFAULT_IMAGE_MODEL,
     DOMAIN,
     INTEGRATION_VERSION,
@@ -33,6 +32,7 @@ from .image_models import (
     CODEX_IMAGE_MODELS,
     DEFAULT_API_IMAGE_MODEL,
     IMAGE_MODELS,
+    paid_image_generation_enabled,
 )
 from .local_skills import (
     LocalSkillCatalog,
@@ -200,10 +200,11 @@ async def async_get_config_entry_diagnostics(
     """Return useful diagnostics without credentials, prompts, or content."""
     runtime_data = getattr(entry, "runtime_data", None)
     mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
-    api_images = mode in (CONNECTION_API, CONNECTION_OAUTH_API_IMAGES)
+    api_images = paid_image_generation_enabled(mode, entry.options)
+    api_model = api_images or mode == CONNECTION_API
     renderer = (
         entry.data.get(CONF_API_IMAGE_MODEL, DEFAULT_API_IMAGE_MODEL)
-        if api_images
+        if api_model
         else entry.data.get(CONF_IMAGE_MODEL, DEFAULT_IMAGE_MODEL)
     )
     skill_catalog = await async_load_local_skill_catalog(hass)
@@ -243,11 +244,14 @@ async def async_get_config_entry_diagnostics(
         },
         "image_generation": {
             "configured_model": renderer,
-            "available_models": list(API_IMAGE_MODELS if api_images else IMAGE_MODELS),
+            "paid_image_generation": api_images,
+            "available_models": list(API_IMAGE_MODELS if api_model else IMAGE_MODELS),
             "model_selection_scope": "account_ai_task_provider",
             "transport": (
                 "openai_images"
                 if api_images
+                else "disabled"
+                if mode == CONNECTION_API
                 else "codex_images"
                 if renderer in CODEX_IMAGE_MODELS
                 else "responses"

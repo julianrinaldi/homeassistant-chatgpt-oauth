@@ -8,6 +8,7 @@ from homeassistant.components import ai_task, conversation
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .client import ChatGPTOAuthClient
@@ -15,6 +16,7 @@ from .const import (
     DEFAULT_AI_TASK_SYSTEM_PROMPT,
     INTEGRATION_VERSION,
     MAX_IMAGE_ATTACHMENTS,
+    SIGNAL_IMAGE_BILLING_CHANGED,
 )
 from .content import read_data_attachments, read_image_attachments, text_part
 from .exceptions import (
@@ -60,6 +62,17 @@ class ChatGPTOAuthTaskEntity(ai_task.AITaskEntity):
         self._attr_unique_id = f"{entry.entry_id}_image_generation"
         self._attr_name = f"{entry.title} AI Task"
 
+    async def async_added_to_hass(self) -> None:
+        """Keep the active renderer current without waiting for the next task."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_IMAGE_BILLING_CHANGED.format(self.entry.entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose non-sensitive model and transport diagnostics."""
@@ -70,6 +83,7 @@ class ChatGPTOAuthTaskEntity(ai_task.AITaskEntity):
             "connection_mode": client.connection_mode,
             "configured_model": profile.slug,
             "configured_image_model": client.image_model,
+            "paid_image_generation": client.uses_api_for_images,
             "configured_thinking_level": client.reasoning_effort,
             "request_reasoning_effort": reasoning_effort_for_request(
                 profile.slug,

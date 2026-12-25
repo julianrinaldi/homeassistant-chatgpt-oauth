@@ -95,10 +95,20 @@ For an existing account, open **Settings → Devices & services → ChatGPT OAut
 | Connection | Assist, text, web search, image and PDF analysis | Image generation and editing |
 |---|---|---|
 | ChatGPT OAuth only (default) | ChatGPT | ChatGPT |
-| ChatGPT OAuth with paid API image generation | ChatGPT | OpenAI Images API |
-| OpenAI API for all requests (paid) | OpenAI Responses API | OpenAI Images API |
+| ChatGPT OAuth with paid API image generation | ChatGPT | OpenAI Images API when on, ChatGPT when off |
+| OpenAI API for all requests (paid) | OpenAI Responses API | OpenAI Images API when on, blocked when off |
 
 **API requests are billed separately** under your [OpenAI project](https://openai.com/api/pricing/). No error, usage limit or upgrade switches an OAuth request to the API. Check any automations that generate images before changing the connection.
+
+### Turn paid API images on or off
+
+Open **Settings → Devices & services → Entities** and search for **Paid API image generation**. Each account configured for API access gets its own switch. You can add it to a dashboard or use it in an automation. OAuth-only accounts have no billing switch.
+
+- **On** uses the saved **API image generation model** for new images and edits.
+- **Off** on a mixed account uses the saved OAuth **Image generation model**. If ChatGPT rejects the request, the integration never retries through the paid API.
+- **Off** on an API-only account blocks image generation and editing. Text, search and analysis keep using the paid API.
+
+The switch starts on for existing API connections. Changing it keeps the API key and both model selections, takes effect without reloading and survives restarts. Already submitted requests may still be billed. The switch applies only to the selected account's AI Task entity, including requests from Assist and automations.
 
 ### Adding an account
 
@@ -167,9 +177,9 @@ The [Images API](https://developers.openai.com/api/docs/guides/image-generation)
 receives the prompt and any reference images directly. Flare prioritizes speed
 and Sunburst prioritizes fine detail. The choices are GPT Image 2.6 Flare
 (default), 2.6 Sunburst, 2.5 Flare, 2.5 Sunburst and GPT Image 2.
-The OAuth image setting is saved separately and has no effect in either API mode.
+The integration saves the OAuth image model separately.
 
-### With ChatGPT OAuth only
+### With ChatGPT OAuth for images
 
 In **Settings → Devices & services → ChatGPT OAuth → Reconfigure**, choose
 **Image generation model** on the account that provides the AI Task entity.
@@ -211,10 +221,11 @@ data:
 response_variable: artwork
 ```
 
-Choose your actual AI Task entity ID in the action editor. The account's
-`configured_image_model` attribute shows the requested model. Returned model
-metadata uses the backend-reported image model when present, otherwise the
-requested model; it is not independent confirmation of backend routing.
+Choose your actual AI Task entity ID in the action editor. The AI Task entity's
+`paid_image_generation` attribute shows whether paid images are enabled.
+`configured_image_model` shows the selected model. Returned model metadata
+uses the backend-reported image model when present and otherwise reports the
+requested model.
 
 Upgrades preserve OAuth credentials, profiles, entity IDs and permissions.
 OAuth accounts without an image setting continue to use GPT Image 2. The original
@@ -879,6 +890,7 @@ Download diagnostics from the integration entry and attach them to a GitHub issu
 
 ## Upgrading
 
+- To update to 1.13.2, update **ChatGPT OAuth** in HACS and restart Home Assistant Core. Existing image routes are preserved. Use the [billing switch](#turn-paid-api-images-on-or-off) to change future requests.
 - To update from 1.13.0 to 1.13.1, update **ChatGPT OAuth** in HACS and restart Home Assistant Core. Existing connections, models and entity IDs are preserved.
 - Upgrading to 1.13.0 keeps existing accounts on OAuth and preserves entity IDs. API billing requires an explicit connection change and a key.
 

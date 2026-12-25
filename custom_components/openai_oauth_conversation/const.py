@@ -7,7 +7,7 @@ from typing import Final
 
 DOMAIN: Final = "openai_oauth_conversation"
 INTEGRATION_NAME: Final = "ChatGPT OAuth"
-INTEGRATION_VERSION: Final = "1.13.1"
+INTEGRATION_VERSION: Final = "1.13.2"
 LOGGER = logging.getLogger(__package__)
 
 REPOSITORY_URL: Final = "https://github.com/julianrinaldi/homeassistant-chatgpt-oauth"
@@ -20,6 +20,8 @@ AI_MEDIA_LLM_API_ID: Final = f"{DOMAIN}_ai_media"
 CONF_CONNECTION_MODE: Final = "connection_mode"
 CONF_API_KEY: Final = "api_key"
 CONF_API_IMAGE_MODEL: Final = "api_image_model"
+CONF_PAID_IMAGE_GENERATION: Final = "paid_image_generation"
+SIGNAL_IMAGE_BILLING_CHANGED: Final = f"{DOMAIN}_image_billing_changed_{{}}"
 CONNECTION_OAUTH: Final = "oauth"
 CONNECTION_API: Final = "api"
 CONNECTION_OAUTH_API_IMAGES: Final = "oauth_api_images"

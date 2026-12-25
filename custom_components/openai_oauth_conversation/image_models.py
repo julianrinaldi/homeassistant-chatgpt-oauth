@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Final
+
+from .const import (
+    CONF_PAID_IMAGE_GENERATION,
+    CONNECTION_API,
+    CONNECTION_OAUTH_API_IMAGES,
+)
 
 # The Codex Images endpoints take an image model directly. These choices are
 # opt-in because ChatGPT account access may differ from the public Images API.
@@ -26,6 +33,14 @@ API_IMAGE_MODELS: Final = {
     "gpt-image-2.5-sunburst": "GPT Image 2.5 Sunburst",
     "gpt-image-2": "GPT Image 2",
 }
+
+
+def paid_image_generation_enabled(mode: str, options: Mapping[str, object]) -> bool:
+    """Preserve explicit API connections on upgrade. A key alone never opts in."""
+    return (
+        mode in (CONNECTION_API, CONNECTION_OAUTH_API_IMAGES)
+        and options.get(CONF_PAID_IMAGE_GENERATION, True) is True
+    )
 
 
 def validate_api_image_model(value: object) -> str:

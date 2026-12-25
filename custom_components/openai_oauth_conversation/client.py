@@ -43,7 +43,6 @@ from .const import (
     CONNECTION_API,
     CONNECTION_MODES,
     CONNECTION_OAUTH,
-    CONNECTION_OAUTH_API_IMAGES,
     DEFAULT_IMAGE_MODEL,
     DEFAULT_MAX_TOOL_CALLS,
     DEFAULT_MAX_TOOL_TIME,
@@ -81,6 +80,7 @@ from .image_models import (
     CODEX_IMAGE_MODELS,
     DEFAULT_API_IMAGE_MODEL,
     migrate_legacy_image_model,
+    paid_image_generation_enabled,
     validate_api_image_model,
     validate_image_model,
 )
@@ -404,7 +404,9 @@ class ChatGPTOAuthClient:
     @property
     def uses_api_for_images(self) -> bool:
         """Whether image creation and edits use the Platform API."""
-        return self.connection_mode in (CONNECTION_API, CONNECTION_OAUTH_API_IMAGES)
+        return paid_image_generation_enabled(
+            self.connection_mode, getattr(self.entry, "options", {})
+        )
 
     async def async_validate_api_key(self) -> None:
         """Check credentials without making a generation request."""
@@ -423,7 +425,8 @@ class ChatGPTOAuthClient:
     def resolve_image_model(self, value: object | None = None) -> str:
         """Resolve a request-local override or the account's image model."""
         try:
-            if self.uses_api_for_images:
+            # An API-only account keeps its model visible even while blocked.
+            if self.uses_api_for_text or self.uses_api_for_images:
                 return validate_api_image_model(
                     self.entry.data.get(CONF_API_IMAGE_MODEL, DEFAULT_API_IMAGE_MODEL)
                     if value is None
@@ -561,6 +564,15 @@ class ChatGPTOAuthClient:
         standalone_images: bool = False,
     ) -> AsyncIterator[aiohttp.ClientResponse]:
         """Keep the connection stable throughout tool loops and OAuth retries."""
+        use_api = (
+            self.uses_api_for_images if standalone_images else self.uses_api_for_text
+        )
+        body = await self.hass.async_add_executor_job(
+            serialize_request_payload,
+            payload,
+        )
+        # A large edit may still be encoding when the user switches billing off.
+        # Never reroute a prepared payload or submit it under a changed setting.
         if (
             self.entry.data.get(CONF_CONNECTION_MODE, CONNECTION_OAUTH)
             != self.connection_mode
@@ -568,15 +580,12 @@ class ChatGPTOAuthClient:
             raise RequestValidationError(
                 "The connection changed. Retry after Home Assistant reloads this account."
             )
-        use_api = (
-            self.uses_api_for_images if standalone_images else self.uses_api_for_text
-        )
-        key = api_key(self.entry.data) if use_api else None
-        body = await self.hass.async_add_executor_job(
-            serialize_request_payload,
-            payload,
-        )
-        if key is not None:
+        if standalone_images and use_api != self.uses_api_for_images:
+            raise RequestValidationError(
+                "Paid API image generation changed. Retry with the current setting."
+            )
+        if use_api:
+            key = api_key(self.entry.data)
             try:
                 async with async_api_response(
                     self.session,
@@ -985,6 +994,12 @@ class ChatGPTOAuthClient:
         image_model: str | None = None,
     ) -> ChatGPTImageResponse:
         """Generate or edit one image with the explicitly selected image tool."""
+        if self.uses_api_for_text and not self.uses_api_for_images:
+            # Never send the hosted image tool over a paid Responses connection.
+            raise RequestValidationError(
+                "Paid API image generation is off. Enable it or configure "
+                "ChatGPT OAuth to generate and edit images."
+            )
         image_model = self.resolve_image_model(image_model)
         if (
             sum(part.get("type") == "input_image" for part in content)

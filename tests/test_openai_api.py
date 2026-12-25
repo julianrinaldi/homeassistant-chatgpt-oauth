@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 import voluptuous as vol
 
-from custom_components.openai_oauth_conversation.client import ChatGPTOAuthClient
+from custom_components.openai_oauth_conversation.client import (
+    ChatGPTOAuthClient,
+    serialize_request_payload,
+)
 from custom_components.openai_oauth_conversation.const import (
     CONF_ACCOUNT_ID,
     CONF_API_IMAGE_MODEL,
@@ -17,6 +20,7 @@ from custom_components.openai_oauth_conversation.const import (
     CONF_CONNECTION_MODE,
     CONF_IMAGE_MODEL,
     CONF_MODEL,
+    CONF_PAID_IMAGE_GENERATION,
     CONNECTION_API,
     CONNECTION_OAUTH,
     CONNECTION_OAUTH_API_IMAGES,
@@ -24,6 +28,7 @@ from custom_components.openai_oauth_conversation.const import (
 from custom_components.openai_oauth_conversation.exceptions import (
     AuthenticationError,
     ChatGPTOAuthError,
+    RequestValidationError,
 )
 
 API = "https://api.openai.com/v1"
@@ -42,6 +47,7 @@ ANSWER = {
 def _client(hass, mode=CONNECTION_API):
     # Both credentials can exist when reconfiguring an existing OAuth account.
     entry = SimpleNamespace(
+        options={},
         data={
             CONF_ACCOUNT_ID: "oauth-account",
             CONF_CONNECTION_MODE: mode,
@@ -49,7 +55,7 @@ def _client(hass, mode=CONNECTION_API):
             CONF_MODEL: "gpt-6.3-astra",
             CONF_IMAGE_MODEL: "gpt-image-2.6-flare",
             CONF_API_IMAGE_MODEL: "gpt-image-2.6-sunburst",
-        }
+        },
     )
     client = ChatGPTOAuthClient(hass, entry)
     client.token_manager.async_get_access_token = AsyncMock(return_value="oauth-token")
@@ -148,6 +154,110 @@ async def test_api_renderer_and_reference_images(hass, aioclient_mock, mode, edi
     assert payload["prompt"] == PROMPT["text"]
     assert payload.get("images") == ([{"image_url": url}] if edit else None)
     client.token_manager.async_get_access_token.assert_not_awaited()
+
+
+@pytest.mark.parametrize("oauth_model", ["gpt-image-2.6-flare", "gpt-image-2"])
+@pytest.mark.parametrize("edit", [False, True])
+async def test_mixed_image_switch_uses_saved_models_without_reload(
+    hass, aioclient_mock, oauth_model, edit
+):
+    client = _client(hass, CONNECTION_OAUTH_API_IMAGES)
+    client.entry.data[CONF_IMAGE_MODEL] = oauth_model
+    path = "images/edits" if edit else "images/generations"
+    content = [PROMPT]
+    if edit:
+        content.append(
+            {"type": "input_image", "image_url": f"data:image/png;base64,{PNG}"}
+        )
+    image = {"data": [{"b64_json": PNG}]}
+    if oauth_model == "gpt-image-2":
+        aioclient_mock.post(
+            f"{CODEX}/responses",
+            text=_sse({"type": "image_generation_call", "result": PNG}),
+        )
+    else:
+        aioclient_mock.post(f"{CODEX}/{path}", json=image)
+    aioclient_mock.post(f"{API}/{path}", json=image)
+
+    client.entry.options[CONF_PAID_IMAGE_GENERATION] = False
+    await client.async_create_image_response(model=client.model, content=content)
+    (oauth_call,) = aioclient_mock.mock_calls
+    assert oauth_call[3]["Authorization"] == "Bearer oauth-token"
+    assert KEY not in str(oauth_call)
+    payload = json.loads(oauth_call[2])
+    if oauth_model == "gpt-image-2":
+        assert str(oauth_call[1]) == f"{CODEX}/responses"
+        assert payload["tools"][0]["model"] == oauth_model
+    else:
+        assert str(oauth_call[1]) == f"{CODEX}/{path}"
+        assert payload["model"] == oauth_model
+
+    client.entry.options[CONF_PAID_IMAGE_GENERATION] = True
+    await client.async_create_image_response(model=client.model, content=content)
+    _, paid_call = aioclient_mock.mock_calls
+    _assert_api_call(paid_call, path)
+    assert json.loads(paid_call[2])["model"] == "gpt-image-2.6-sunburst"
+
+
+async def test_disabled_paid_images_never_retry_oauth_rejection_on_api(
+    hass, aioclient_mock
+):
+    client = _client(hass, CONNECTION_OAUTH_API_IMAGES)
+    client.entry.options[CONF_PAID_IMAGE_GENERATION] = False
+    aioclient_mock.post(f"{CODEX}/images/generations", status=403, json={})
+    aioclient_mock.post(f"{API}/images/generations", json={"data": [{"b64_json": PNG}]})
+    with pytest.raises(RequestValidationError):
+        await client.async_create_image_response(
+            model=client.model, content=[PROMPT], image_model="gpt-image-2.5-sunburst"
+        )
+    assert aioclient_mock.call_count == 0
+    with pytest.raises(RequestValidationError):
+        await client.async_create_image_response(model=client.model, content=[PROMPT])
+    (call,) = aioclient_mock.mock_calls
+    assert str(call[1]) == f"{CODEX}/images/generations"
+    assert KEY not in str(call)
+
+
+async def test_api_only_switch_off_blocks_all_image_routes_but_keeps_text(
+    hass, aioclient_mock
+):
+    client = _client(hass)
+    client.entry.options[CONF_PAID_IMAGE_GENERATION] = False
+    # GPT Image 2 is also available as a hosted Responses tool.
+    for renderer in (None, "gpt-image-2", "gpt-image-2.6-flare"):
+        with pytest.raises(RequestValidationError):
+            await client.async_create_image_response(
+                model=client.model, content=[PROMPT], image_model=renderer
+            )
+    assert aioclient_mock.call_count == 0
+    client.token_manager.async_get_access_token.assert_not_awaited()
+    aioclient_mock.post(f"{API}/responses", text=_sse(ANSWER))
+    result = await client.async_create_response(
+        model=client.model, instructions="Help.", content=[PROMPT]
+    )
+    assert result.text == "Ready"
+    (call,) = aioclient_mock.mock_calls
+    _assert_api_call(call, "responses")
+
+
+@pytest.mark.parametrize("mode", [CONNECTION_API, CONNECTION_OAUTH_API_IMAGES])
+async def test_switch_off_during_serialization_stops_paid_image_dispatch(
+    hass, aioclient_mock, monkeypatch, mode
+):
+    client = _client(hass, mode)
+    run = hass.async_add_executor_job
+
+    async def switch_off_before_dispatch(func, *args):
+        result = await run(func, *args)
+        if func is serialize_request_payload:
+            client.entry.options[CONF_PAID_IMAGE_GENERATION] = False
+        return result
+
+    monkeypatch.setattr(hass, "async_add_executor_job", switch_off_before_dispatch)
+    with pytest.raises(RequestValidationError):
+        await client.async_create_image_response(model=client.model, content=[PROMPT])
+    assert client.entry.options[CONF_PAID_IMAGE_GENERATION] is False
+    assert aioclient_mock.call_count == 0
 
 
 @pytest.mark.parametrize("mode", [CONNECTION_API, CONNECTION_OAUTH_API_IMAGES])

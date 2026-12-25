@@ -1,5 +1,11 @@
 # Migrating ChatGPT OAuth
 
+## Upgrading to 1.13.2
+
+Update **ChatGPT OAuth** in HACS and restart Home Assistant Core. Existing API connections keep paid image generation enabled. OAuth-only accounts continue to use ChatGPT.
+
+To stop paying for new images and edits without removing the API key, open **Settings → Devices & services → Entities**, search for **Paid API image generation** and turn off the switch for the account. Mixed accounts use the saved OAuth image model. API-only accounts block image requests while off and continue to bill other API requests. The switch retains its state across restarts. Earlier versions do not honor it, so check image automations before downgrading.
+
 ## Upgrading to 1.13.0
 
 Existing accounts continue to use ChatGPT OAuth. The integration preserves account and entity IDs, assistant profiles, permissions and automations. No new credential is needed.

@@ -36,7 +36,7 @@
         "data_description": {
           "name": "A friendly name for this conversation assistant.",
           "model": "The model used by this Assist conversation profile. The default profile's model is also used by AI Task actions and integration actions.",
-          "image_model": "This separate setting applies only in OAuth-only mode. GPT Image 2.6 on OAuth is experimental. With either paid API option, choose the API image model on the next screen.",
+          "image_model": "ChatGPT OAuth uses this model, including when Paid API image generation is off on a mixed account. GPT Image 2.6 on OAuth is experimental. API connections have a separate image model on the next screen.",
           "enable_home_assistant_control": "Allow this assistant to inspect and control entities exposed to Assist. Disable this for conversation-only use.",
           "enable_history_tools": "Allows this assistant to answer questions about past states, trends, statistics, and Energy Dashboard data. It can only read data for entities exposed to Assist and cannot change or delete anything.",
           "enable_ai_media_tools": "Lets this assistant use ChatGPT OAuth AI Task to analyze text or exposed camera and image snapshots, and to create or edit images. Cameras are accessed only when you ask. Disabled by default.",
@@ -113,7 +113,7 @@
         "data_description": {
           "name": "A friendly name for this conversation assistant.",
           "model": "The model used by this Assist conversation profile. The default profile's model is also used by AI Task actions and integration actions.",
-          "image_model": "This separate setting applies only in OAuth-only mode. GPT Image 2.6 on OAuth is experimental. With either paid API option, choose the API image model on the next screen.",
+          "image_model": "ChatGPT OAuth uses this model, including when Paid API image generation is off on a mixed account. GPT Image 2.6 on OAuth is experimental. API connections have a separate image model on the next screen.",
           "enable_home_assistant_control": "Allow this assistant to inspect and control entities exposed to Assist. Disable this for conversation-only use.",
           "enable_history_tools": "Allows this assistant to answer questions about past states, trends, statistics, and Energy Dashboard data. It can only read data for entities exposed to Assist and cannot change or delete anything.",
           "enable_ai_media_tools": "Lets this assistant use ChatGPT OAuth AI Task to analyze text or exposed camera and image snapshots, and to create or edit images. Cameras are accessed only when you ask. Disabled by default.",
@@ -155,7 +155,7 @@
         },
         "data_description": {
           "api_key": "Home Assistant saves the key with the account. If this field is optional, leave it blank to keep your saved key. Select ChatGPT OAuth only to remove the saved key.",
-          "api_image_model": "Applies to AI Task image generation and editing, including requests from Assist. Flare prioritizes speed. Sunburst prioritizes detail."
+          "api_image_model": "Used for images and edits when Paid API image generation is on. Find the switch under Settings → Devices & services → Entities. Turning it off uses OAuth on mixed accounts and blocks images on API-only accounts."
         }
       }
     },

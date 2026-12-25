@@ -2,6 +2,13 @@
 
 All notable user-facing changes are documented in this file.
 
+## [1.13.2] - 2026-12-25
+
+### Added
+
+- A **Paid API image generation** switch for each API-enabled account. Turn it off to use the saved OAuth image model on mixed accounts or block images on API-only accounts. OAuth errors never trigger a paid retry.
+- The switch preserves the API key and both image models across restarts. The AI Task entity and diagnostics show the selected image model and whether paid images are enabled.
+
 ## [1.13.1] - 2026-12-25
 
 ### Fixed
@@ -520,3 +527,4 @@ Restart Home Assistant Core and select a new model under **Reconfigure**. Existi
 [1.10.2]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.10.1...v1.10.2
 [1.11.0]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.10.2...v1.11.0
 [1.13.1]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.13.0...v1.13.1
+[1.13.2]: https://github.com/julianrinaldi/homeassistant-chatgpt-oauth/compare/v1.13.1...v1.13.2

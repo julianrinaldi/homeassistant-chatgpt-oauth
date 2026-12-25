@@ -154,6 +154,7 @@ PLATFORMS: tuple[Platform, ...] = (
     Platform.CONVERSATION,
     Platform.AI_TASK,
     Platform.CALENDAR,
+    Platform.SWITCH,
 )
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PER_CALL_WEB_SEARCH_MODES = (
